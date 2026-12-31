@@ -402,8 +402,10 @@ mod tests {
         assert_eq!(dword(2 * pointer + 4), 0); // offset
         assert_eq!(dword(2 * pointer + 8), 50); // max_results
         let text: Vec<u16> = encoded[2 * pointer + 12..]
-            .chunks_exact(2)
-            .map(|pair| u16::from_ne_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_ne_bytes(*pair))
             .collect();
         assert_eq!(String::from_utf16_lossy(&text), "报告\0");
     }
