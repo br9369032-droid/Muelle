@@ -705,6 +705,11 @@ impl App {
             Role::Window => window_of(&id).and_then(|w| self.activating(vec![w])),
             Role::PinnedFolder => Some(Outside::Open(id)),
             Role::Separator => None,
+            Role::Overflow => {
+                self.overflow_expanded = !self.overflow_expanded;
+                let _ = self.refresh_dock();
+                None
+            }
             Role::Group => {
                 let member = entry
                     .members

@@ -252,7 +252,8 @@ impl App {
             | Role::Start
             | Role::Search
             | Role::Window
-            | Role::Separator => DropAction::Nothing,
+            | Role::Separator
+            | Role::Overflow => DropAction::Nothing,
         }
     }
 

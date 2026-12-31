@@ -92,6 +92,7 @@ impl Fixture {
             preview_order: PreviewOrder::default(),
             last_rects: HashMap::new(),
             entries: Vec::new(),
+            overflow_expanded: false,
             icons: Visuals::new(visual, ASSETS_READY)?,
             bin_full: false,
             bin_watch: None,
