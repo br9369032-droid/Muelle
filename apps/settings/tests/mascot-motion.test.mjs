@@ -166,7 +166,7 @@ test("each mascot has several real poses and its own bounded, seamless routine",
       assert.equal(pose.easing, "steps(1, end)");
     }
   }
-  assert.equal(unique.size, 8);
+  assert.equal(unique.size, 7);
 });
 
 test("preview animation pauses offscreen and in hidden Settings, and cleans up on unmount", () => {

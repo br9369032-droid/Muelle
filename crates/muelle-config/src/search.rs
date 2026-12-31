@@ -340,7 +340,7 @@ mod tests {
             }
         );
         assert_eq!(legacy.hotkey, "Win+S");
-        let mut changed = SearchConfig {
+        let changed = SearchConfig {
             enabled: false,
             monitor: SearchMonitor::Primary,
             theme: SearchTheme::Light,

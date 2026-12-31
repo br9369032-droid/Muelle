@@ -35,6 +35,7 @@ export function WallpaperGallery({
     null,
   );
   const busy = useRef(false);
+  const listLoaded = useRef(false);
   const revision = useRef(0);
   const mounted = useRef(true);
   const reload = useRef<() => void>(() => {});
@@ -47,7 +48,10 @@ export function WallpaperGallery({
       const current = ++revision.current;
       listWallpapers()
         .then((list) => {
-          if (alive && revision.current === current) setItems(list);
+          if (alive && revision.current === current) {
+            listLoaded.current = true;
+            setItems(list);
+          }
         })
         .catch(() => {
           /* A failed list read must not prevent importing or choosing. */
@@ -125,6 +129,7 @@ export function WallpaperGallery({
     try {
       const list = await importWallpaper();
       if (mounted.current) {
+        listLoaded.current = true;
         setItems(list);
         if (list.length > 0) setEmptyNotice(false);
       }
@@ -143,6 +148,7 @@ export function WallpaperGallery({
     try {
       const list = await deleteWallpaper(name);
       if (mounted.current) {
+        listLoaded.current = true;
         setItems(list);
         setConfirmDelete(null);
       }
@@ -154,7 +160,7 @@ export function WallpaperGallery({
   };
 
   const changeSlideshow = async (enabled: boolean, minutes: number) => {
-    if (enabled && items.length === 0) {
+    if (enabled && listLoaded.current && items.length === 0) {
       setEmptyNotice(true);
       setSlideshowError(undefined);
       retryChange.current = null;
@@ -196,8 +202,10 @@ export function WallpaperGallery({
     // Auxiliary gallery reads cannot turn a confirmed Windows change into an
     // activation failure. Guard late results against a newer user operation.
     const list = await listWallpapers().catch(() => null);
-    if (mounted.current && revision.current === current && list)
+    if (mounted.current && revision.current === current && list) {
+      listLoaded.current = true;
       setItems(list);
+    }
     const preview = await loadWallpaperPreview();
     if (mounted.current && revision.current === current && preview)
       onApplied(preview);

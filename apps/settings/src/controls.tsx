@@ -119,7 +119,7 @@ export function Slider({
 }: SliderProps) {
   const span = max - min;
   const ratio = span > 0 ? Math.min(1, Math.max(0, (value - min) / span)) : 0;
-  const formatted = unit ? `${value} ${unit}` : String(value);
+  const formatted = unit === "%" ? `${value}%` : unit ? `${value} ${unit}` : String(value);
   const edge = ratio <= 0 ? "min" : ratio >= 1 ? "max" : undefined;
   return (
     <div className="slider">

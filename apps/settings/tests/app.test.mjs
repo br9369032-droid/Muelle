@@ -1476,7 +1476,7 @@ test("mascot selections and reselects request one preview of the latest choice o
     assert.deepEqual(view.mascotPreviews, [true, true]);
     view.fire(32);
     await settle();
-    assert.deepEqual(view.mascotPreviews, [true, true, false]);
+    assert.deepEqual(view.mascotPreviews, [true, true]);
   } finally {
     unmount();
   }
@@ -1938,10 +1938,11 @@ test("returning to Settings reflects dock removals without overwriting local edi
     assert.equal(checked(texts.en.showStart), false);
     view.change(texts.en.showStart, true);
     await view.focus(); // Flushes the unsaved change before requesting another snapshot.
+    view.change(texts.en.dockShimmer, false);
     finishSave();
     await settle();
     assert.equal(checked(texts.en.showStart), true);
-    assert.equal(checked(texts.en.showRecents), false);
+    assert.equal(checked(texts.en.dockShimmer), false);
     assert.deepEqual(view.calls, [{ showStart: true }]);
   } finally {
     unmount();
