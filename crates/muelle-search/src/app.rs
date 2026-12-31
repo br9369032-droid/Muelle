@@ -1475,10 +1475,9 @@ impl App {
             let (x, y) = self.point(lparam);
             return self.grid_moved(x, y);
         }
-        if self.popup.is_some() {
-            let (x, y) = self.point(lparam);
-            let (width, height) = (self.look.width, self.window_height());
-            let popup = self.popup.as_mut().expect("checked above");
+        let (x, y) = self.point(lparam);
+        let (width, height) = (self.look.width, self.window_height());
+        if let Some(popup) = &mut self.popup {
             let hovered = popup.item_at(x, y, width, height);
             if popup.hovered == hovered {
                 return Action::None;
