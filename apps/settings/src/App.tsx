@@ -858,7 +858,6 @@ export function App() {
                 ) : null}
               </Card>
               <WallpaperGallery
-                texts={t}
                 onApplied={(image) => {
                   wallpaperRevision.current += 1;
                   setWallpaper(image);

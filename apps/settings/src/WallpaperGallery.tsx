@@ -2,55 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { Card, Row, SubRow, Select, Toggle } from "./controls";
 import {
   applyWallpaper,
-  loadWallpaperSelection,
+  deleteWallpaper,
+  importWallpaper,
+  listWallpapers,
   loadWallpaperSlideshow,
   setWallpaperSlideshow,
   loadWallpaperPreview,
+  type WallpaperItem,
   type WallpaperSlideshow,
   type WallpaperProgress,
 } from "./config";
-import { WALLPAPERS } from "./wallpaper-catalog";
 
-// Stable preview crops, distributed by accumulated height rather than repeating
-// the same six-card sequence down every CSS column. No DOM measurements/listeners.
-const previewRatios = [4 / 3, 1, 16 / 9, 5 / 4, 16 / 10, 7 / 6];
-const wallpaperColumns: Array<
-  Array<(typeof WALLPAPERS)[number] & { ratio: number }>
-> = [[], [], [], []];
-const columnHeights = [0, 0, 0, 0];
-for (const [index, wallpaper] of WALLPAPERS.entries()) {
-  const ratio = previewRatios[index % previewRatios.length];
-  const column = columnHeights.indexOf(Math.min(...columnHeights));
-  wallpaperColumns[column].push({ ...wallpaper, ratio });
-  columnHeights[column] += 1 / ratio;
-}
-
-interface WallpaperTexts {
-  wallpaperGalleryTitle: string;
-  wallpaperApplyLabel: string;
-  wallpaperApplying: string;
-  wallpaperApplyError: string;
-  wallpaperNames: readonly string[];
-  wallpaperAutomatic: string;
-  wallpaperAutomaticHint: string;
-  wallpaperInterval: string;
-  wallpaperIntervalOptions: readonly string[];
-  wallpaperSlideshowPreparing: string;
-  wallpaperSlideshowError: string;
-  saveRetry: string;
-  saveErrorDetails: string;
-}
-
+/**
+ * Local wallpaper gallery: pictures the user imported into data/wallpapers.
+ * Nothing is downloaded; clicking a picture sets it as the desktop wallpaper.
+ */
 export function WallpaperGallery({
-  texts,
   onApplied,
 }: {
-  texts: WallpaperTexts;
   onApplied: (preview: string) => void;
 }) {
-  const [selected, setSelected] = useState<number | null>(null);
-  const [pending, setPending] = useState<number | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [items, setItems] = useState<WallpaperItem[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string>();
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [slideshow, setSlideshow] = useState<WallpaperSlideshow>();
   const [changing, setChanging] = useState(false);
   const [slideshowError, setSlideshowError] = useState<string>();
@@ -69,12 +44,12 @@ export function WallpaperGallery({
     const refresh = () => {
       if (busy.current) return;
       const current = ++revision.current;
-      loadWallpaperSelection()
-        .then((id) => {
-          if (alive && revision.current === current) setSelected(id);
+      listWallpapers()
+        .then((list) => {
+          if (alive && revision.current === current) setItems(list);
         })
         .catch(() => {
-          /* A failed selection read must not prevent a choice. */
+          /* A failed list read must not prevent importing or choosing. */
         });
       loadWallpaperSlideshow()
         .then((state) => {
@@ -102,16 +77,23 @@ export function WallpaperGallery({
     };
   }, []);
 
-  const choose = async (id: number, preview: string) => {
+  const choose = async (item: WallpaperItem) => {
     if (busy.current) return;
     busy.current = true;
     revision.current += 1;
-    setPending(id);
-    setFailed(false);
+    setPending(item.name);
+    setError(undefined);
+    setConfirmDelete(null);
     try {
-      await applyWallpaper(id);
-      onApplied(preview);
-      if (mounted.current) setSelected(id);
+      await applyWallpaper(item.name);
+      if (item.preview) onApplied(item.preview);
+      if (mounted.current)
+        setItems((list) =>
+          list.map((entry) => ({
+            ...entry,
+            current: entry.name === item.name,
+          })),
+        );
       try {
         const state = await loadWallpaperSlideshow();
         if (mounted.current) {
@@ -127,10 +109,43 @@ export function WallpaperGallery({
         }
       }
     } catch {
-      if (mounted.current) setFailed(true);
+      if (mounted.current) setError("设置壁纸失败，请重试。");
     } finally {
       busy.current = false;
       if (mounted.current) setPending(null);
+    }
+  };
+
+  const importImage = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    revision.current += 1;
+    setError(undefined);
+    try {
+      const list = await importWallpaper();
+      if (mounted.current) setItems(list);
+    } catch (error) {
+      if (mounted.current) setError(String(error));
+    } finally {
+      busy.current = false;
+    }
+  };
+
+  const remove = async (name: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    revision.current += 1;
+    setError(undefined);
+    try {
+      const list = await deleteWallpaper(name);
+      if (mounted.current) {
+        setItems(list);
+        setConfirmDelete(null);
+      }
+    } catch {
+      if (mounted.current) setError("删除壁纸失败，请重试。");
+    } finally {
+      busy.current = false;
     }
   };
 
@@ -170,8 +185,9 @@ export function WallpaperGallery({
     }
     // Auxiliary gallery reads cannot turn a confirmed Windows change into an
     // activation failure. Guard late results against a newer user operation.
-    const selected = await loadWallpaperSelection().catch(() => null);
-    if (mounted.current && revision.current === current) setSelected(selected);
+    const list = await listWallpapers().catch(() => null);
+    if (mounted.current && revision.current === current && list)
+      setItems(list);
     const preview = await loadWallpaperPreview();
     if (mounted.current && revision.current === current && preview)
       onApplied(preview);
@@ -180,33 +196,34 @@ export function WallpaperGallery({
   const intervals = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   const minutes = slideshow?.intervalMinutes ?? 4;
   const supportedInterval = intervals.includes(minutes);
-  const options = intervals.map((value, index) => ({
+  const options = intervals.map((value) => ({
     value: String(value),
-    label: texts.wallpaperIntervalOptions[index],
+    label: `${value} 分钟`,
   }));
+  const locked = changing || pending !== null;
 
   return (
-    <Card title={texts.wallpaperGalleryTitle}>
-      <Row label={texts.wallpaperAutomatic} hint={texts.wallpaperAutomaticHint}>
+    <Card title="壁纸">
+      <Row
+        label="自动轮换壁纸"
+        hint="用导入的壁纸轮换，关掉 Muelle 也照常轮换。"
+      >
         <Toggle
-          label={texts.wallpaperAutomatic}
+          label="自动轮换壁纸"
           checked={slideshow?.enabled}
-          disabled={changing || pending !== null}
+          disabled={locked}
           onChange={(enabled) =>
             void changeSlideshow(enabled, supportedInterval ? minutes : 4)
           }
         />
       </Row>
-      <SubRow
-        open={slideshow?.enabled ?? false}
-        label={texts.wallpaperInterval}
-      >
+      <SubRow open={slideshow?.enabled ?? false} label="轮换间隔">
         <Select
-          label={texts.wallpaperInterval}
+          label="轮换间隔"
           value={supportedInterval ? String(minutes) : ""}
           options={options}
           placeholder={supportedInterval ? undefined : "—"}
-          disabled={changing || pending !== null}
+          disabled={locked}
           onChange={(value) => void changeSlideshow(true, Number(value))}
         />
       </SubRow>
@@ -216,8 +233,8 @@ export function WallpaperGallery({
           role={slideshowError ? "alert" : "status"}
         >
           {slideshowError
-            ? texts.wallpaperSlideshowError
-            : texts.wallpaperSlideshowPreparing}
+            ? "自动轮换设置失败，请重试。"
+            : "正在准备轮换…"}
           {changing && progress ? (
             <span>
               {" "}
@@ -229,7 +246,7 @@ export function WallpaperGallery({
               <button
                 type="button"
                 className="push"
-                disabled={changing || pending !== null}
+                disabled={locked}
                 onClick={() => {
                   const request = retryChange.current;
                   if (request)
@@ -237,74 +254,103 @@ export function WallpaperGallery({
                   else reload.current();
                 }}
               >
-                {texts.saveRetry}
+                重试
               </button>
               <details>
-                <summary>{texts.saveErrorDetails}</summary>
+                <summary>错误详情</summary>
                 <span>{slideshowError}</span>
               </details>
             </>
           ) : null}
         </div>
       ) : null}
-      <div className="wallpaper-grid">
-        {wallpaperColumns.map((column, index) => (
-          <div className="wallpaper-column" key={index}>
-            {column.map(({ id, preview, width, height, ratio }) => {
-              const name = texts.wallpaperNames[id - 1];
-              return (
-                <button
-                  type="button"
-                  className="wallpaper-choice"
-                  key={id}
-                  data-wallpaper-id={id}
-                  title={name}
-                  aria-label={texts.wallpaperApplyLabel.replace("{name}", name)}
-                  aria-pressed={selected === id}
-                  aria-busy={pending === id || undefined}
-                  disabled={pending !== null || changing}
-                  onClick={() => choose(id, preview)}
-                >
-                  <span
-                    className="wallpaper-image"
-                    style={{ aspectRatio: ratio }}
-                  >
+      <Row
+        label="本地壁纸"
+        hint="导入的图片存在 data/wallpapers，点一张设为桌面壁纸。"
+      >
+        <button
+          type="button"
+          className="push"
+          disabled={locked}
+          onClick={() => importImage()}
+        >
+          导入壁纸
+        </button>
+      </Row>
+      {items.length === 0 ? (
+        <p className="wallpaper-status">
+          还没有导入的壁纸，点导入壁纸选一张图片
+        </p>
+      ) : (
+        <div className="wallpaper-grid">
+          {items.map((item) => (
+            <div className="wallpaper-item" key={item.name}>
+              <button
+                type="button"
+                className="wallpaper-choice"
+                data-wallpaper-name={item.name}
+                title={item.name}
+                aria-label={`把 ${item.name} 设为桌面壁纸`}
+                aria-pressed={item.current}
+                aria-busy={pending === item.name || undefined}
+                disabled={locked}
+                onClick={() => choose(item)}
+              >
+                <span className="wallpaper-image">
+                  {item.preview ? (
                     <img
-                      src={preview}
-                      width={width}
-                      height={height}
+                      src={item.preview}
                       loading="lazy"
                       decoding="async"
                       alt=""
                     />
-                    {pending === id ? (
-                      <span className="wallpaper-pending" aria-hidden="true" />
-                    ) : null}
-                    {selected === id ? (
-                      <span className="wallpaper-check" aria-hidden="true">
-                        <svg
-                          viewBox="0 0 16 16"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                        >
-                          <path d="m4 8 2.5 2.5L12 5" />
-                        </svg>
-                      </span>
-                    ) : null}
-                    <span className="wallpaper-name" aria-hidden="true">
-                      {name}
+                  ) : null}
+                  {pending === item.name ? (
+                    <span className="wallpaper-pending" aria-hidden="true" />
+                  ) : null}
+                  {item.current ? (
+                    <span className="wallpaper-check" aria-hidden="true">
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <path d="m4 8 2.5 2.5L12 5" />
+                      </svg>
                     </span>
-                  </span>
+                  ) : null}
+                </span>
+                <span className="wallpaper-filename">{item.name}</span>
+              </button>
+              {confirmDelete === item.name ? (
+                <button
+                  type="button"
+                  className="wallpaper-delete wallpaper-delete-confirm"
+                  disabled={locked}
+                  onClick={() => remove(item.name)}
+                >
+                  确认删除
                 </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-      {pending !== null || failed ? (
-        <p className="wallpaper-status" role={failed ? "alert" : "status"}>
-          {failed ? texts.wallpaperApplyError : texts.wallpaperApplying}
+              ) : (
+                <button
+                  type="button"
+                  className="wallpaper-delete"
+                  aria-label={`删除 ${item.name}`}
+                  title="删除这张壁纸"
+                  disabled={locked}
+                  onClick={() => setConfirmDelete(item.name)}
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {pending !== null || error ? (
+        <p className="wallpaper-status" role={error ? "alert" : "status"}>
+          {error ?? "正在设置壁纸…"}
         </p>
       ) : null}
     </Card>
