@@ -323,8 +323,6 @@ impl App {
             scale: stage.scale,
             revision: self.dock_media.revision,
             language: strings::language(),
-            temperature_unit: self.config.weather_temperature_unit,
-            style: muelle_config::WeatherStyle::Glass,
         };
         if key.visible_bounds().is_none() {
             self.suspend_dock_media();
@@ -355,7 +353,7 @@ impl App {
             }
             self.dock_media.progress_slot = face.take_progress_slot();
             self.dock_media.drawn_track = Some(track.clone());
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
     }
 
@@ -433,7 +431,7 @@ impl App {
             watch.show_progress_for(media::PROGRESS_DOCK, false);
         }
         if released {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
         if std::mem::take(&mut self.dock_media.hovering) && self.config.hides_automatically() {
             unsafe {
@@ -489,7 +487,7 @@ impl App {
         let Some(track) = self.dock_media.last_track.clone() else {
             return Ok(());
         };
-        // As the weather's popup does: nothing else open, the Dock at rest.
+        // Nothing else open, the Dock at rest.
         self.close_preview();
         self.close_group_view();
         self.close_folder_stack();
@@ -517,7 +515,7 @@ impl App {
         if self.dock_media.popup.take().is_none() {
             return;
         }
-        self.queue_weather_graphics_trim();
+        self.queue_graphics_trim();
         self.sync_dock_media_progress();
         // SAFETY: Reads the window under the pointer.
         let pointer = unsafe { WindowFromPoint(cursor_pos()) };

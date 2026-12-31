@@ -1,5 +1,5 @@
 //! Pointer gestures inside the popups: seeking, volume dragging and
-//! scrolling the usage list.
+//! scrolling the song list.
 
 use anyhow::Result;
 use muelle_shell::status::Volume;
@@ -204,7 +204,7 @@ impl MenuBar {
         self.paint_volume_preview(gfx)
     }
 
-    pub fn scroll_usage_at(&mut self, gfx: &Gfx, point: POINT, delta: i16) -> Result<bool> {
+    pub fn scroll_at(&mut self, gfx: &Gfx, point: POINT, delta: i16) -> Result<bool> {
         if !self.visible || (self.auto_hide && !self.revealed) || delta == 0 {
             return Ok(false);
         }
@@ -224,13 +224,7 @@ impl MenuBar {
                 return self.scroll_library(gfx, -f32::from(delta) / 120.0 * 48.0);
             }
         }
-        let Some(viewport) = &self.usage_viewport else {
-            return Ok(false);
-        };
-        if !viewport.contains(x, y) {
-            return Ok(false);
-        }
-        self.scroll_usage(-f32::from(delta) / 120.0 * 48.0)
+        Ok(false)
     }
 
     /// The wheel, or two fingers on a touchpad, over the speaker icon, the
@@ -516,14 +510,6 @@ impl MenuBar {
             0.78
         })?;
         Ok(())
-    }
-
-    pub(super) fn scroll_usage(&mut self, delta: f32) -> Result<bool> {
-        let Some(viewport) = &self.usage_viewport else {
-            return Ok(false);
-        };
-        self.usage_scroll = viewport.scroll(self.usage_scroll, delta)?;
-        Ok(true)
     }
 
     pub(super) fn paint_volume_preview(&mut self, gfx: &Gfx) -> Result<()> {

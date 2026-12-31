@@ -125,8 +125,6 @@ impl Fixture {
             switching: false,
             switch_started: Instant::now(),
             switch_ended: None,
-            launched: Instant::now(),
-            update_tried: None,
             follow: None,
             pointed: false,
             pending_drop: None,
@@ -163,10 +161,11 @@ impl Fixture {
             win_key: None,
             mascot: None,
             companion: super::super::companion::State::default(),
-            weather: super::super::weather::State::default(),
+            cards_locked: false,
+            cards_sleeping: false,
+            drawings_dirty: std::cell::Cell::new(false),
             clock: super::super::clock::State::default(),
             dock_media: super::super::dock_media::State::default(),
-            dock_usage: super::super::dock_usage::State::default(),
             dock_monitor: super::super::dock_monitor::State::default(),
             dock_status: super::super::dock_status::State::default(),
             dock_shelf: super::super::dock_shelf::State::default(),
@@ -209,7 +208,6 @@ fn native_dock_leave_cannot_leave_an_idle_capture_blocking_sibling_windows() -> 
     let _queue = queue()?;
     let mut fixture = Fixture::new()?;
     let app = &mut fixture.app;
-    app.config.weather = false;
     app.config.mascot = false;
     // A stale capture in the same UI thread routes sibling bar clicks back to
     // the Dock even though no press/drag is active. An outside app click releases it.
@@ -270,13 +268,10 @@ fn native_settings_size_preview_applies_every_step_without_starting_other_servic
     app.fullscreen = true;
     app.config.menu_bar = false;
     app.config.mascot = false;
-    app.config.weather = false;
     app.config.magnification = false;
     app.config.show_downloads = false;
     app.config.show_trash = false;
     app.config.pin_explorer = false;
-    app.config.check_updates = false;
-    app.config.auto_update = false;
     let started = Instant::now();
     for size in (24..=96).step_by(4).chain((24..96).step_by(4).rev()) {
         let next = Config {
@@ -598,18 +593,15 @@ fn native_a_taskbar_showing_again_is_hidden_once_per_retry_delay() -> Result<()>
     Ok(())
 }
 
-/// A hidden test dock that starts no service of its own (menu bar, mascot,
-/// weather, updates): those leave the test process unable to exit.
+/// A hidden test dock that starts no service of its own (menu bar,
+/// mascot): those leave the test process unable to exit.
 fn quiet_dock(app: &mut App) {
     app.fullscreen = true;
     app.config.menu_bar = false;
     app.config.mascot = false;
-    app.config.weather = false;
     app.config.show_downloads = false;
     app.config.show_trash = false;
     app.config.pin_explorer = false;
-    app.config.check_updates = false;
-    app.config.auto_update = false;
 }
 
 #[test]
@@ -767,18 +759,17 @@ fn flyouts_keep_the_dock_as_it_was_and_the_desktop_shows_it() {
 }
 
 #[test]
-#[ignore = "Offscreen weather input only; no network, location or live Dock changes"]
-fn native_weather_hover_keeps_the_dock_open_and_disabling_releases_it() -> Result<()> {
+#[ignore = "Offscreen card input only; no live Dock changes"]
+fn native_card_hover_keeps_the_dock_open_and_disabling_releases_it() -> Result<()> {
     use crate::{
         appearance::{Look, Material},
-        gfx::WeatherGlyph,
-        weather::{Card, Key, Model, Placement},
+        weather::{Card, Key, Placement},
     };
     use windows::Win32::Foundation::RECT;
     let _queue = queue()?;
     let mut fixture = Fixture::new()?;
     let app = &mut fixture.app;
-    app.config.weather = true;
+    app.config.dock_clock = true;
     app.config.auto_hide = true;
     app.config.smart_hide = false;
     app.slide = Spring::at(0.0, 24.0);
@@ -806,31 +797,13 @@ fn native_weather_hover_keeps_the_dock_open_and_disabling_releases_it() -> Resul
         scale: 1.0,
         revision: 0,
         language: muelle_config::Language::En,
-        temperature_unit: Default::default(),
-        style: Default::default(),
     };
-    let make_card = |gfx: &Gfx| {
-        Card::new(
-            gfx,
-            key,
-            &Model {
-                degrees: "17°".into(),
-                title: "Partly cloudy".into(),
-                subtitle: "Current location".into(),
-                glyph: WeatherGlyph::PartlyCloudy,
-            },
-        )
-    };
-    app.weather.card = Some(make_card(&app.gfx)?);
-    let source = app
-        .weather
-        .card
-        .as_ref()
-        .map(Card::hwnd)
-        .unwrap_or_default();
+    let make_card = |gfx: &Gfx| Card::new(gfx, key, &crate::clock::Face::now(false));
+    app.clock.card = Some(make_card(&app.gfx)?);
+    let source = app.clock.card.as_ref().map(Card::hwnd).unwrap_or_default();
     app.card_event(app.input, 1)?;
     assert!(
-        !app.weather_holds_open(),
+        !app.clock_holds_open(),
         "ignore an event from a stale/foreign input window"
     );
     app.hovering = true;
@@ -839,105 +812,35 @@ fn native_weather_hover_keeps_the_dock_open_and_disabling_releases_it() -> Resul
     assert!(!app.hovering);
     assert_eq!(
         app.amount.target, 0.0,
-        "weather stops app magnification without losing its reveal hold"
+        "a card stops app magnification without losing its reveal hold"
     );
     // This fixture deliberately owns no Stage. Rendering the hover exit must
     // discard its orphaned card rather than retain an invisible reveal hold.
-    assert!(app.weather.card.is_none());
-    assert!(!app.weather_holds_open());
-    app.weather.card = Some(make_card(&app.gfx)?);
-    let source = app
-        .weather
-        .card
-        .as_ref()
-        .map(Card::hwnd)
-        .unwrap_or_default();
+    assert!(app.clock.card.is_none());
+    assert!(!app.clock_holds_open());
+    app.clock.card = Some(make_card(&app.gfx)?);
+    let source = app.clock.card.as_ref().map(Card::hwnd).unwrap_or_default();
     app.card_event(source, 1)?;
     app.hide_if_unused()?;
-    assert!(app.weather_holds_open());
+    assert!(app.clock_holds_open());
     assert_eq!(app.slide.target, 0.0);
-    app.weather_after_menu(source);
+    app.cards_after_menu(source);
     assert!(
-        app.weather_holds_open(),
+        app.clock_holds_open(),
         "restore tracking when a menu releases capture"
     );
-    app.weather_after_menu(app.input);
+    app.cards_after_menu(app.input);
     assert!(
-        !app.weather_holds_open(),
-        "moving to another window must release the weather hold"
+        !app.clock_holds_open(),
+        "moving to another window must release the card hold"
     );
     app.card_event(source, 0)?;
     app.hide_if_unused()?;
-    assert!(!app.weather_holds_open());
+    assert!(!app.clock_holds_open());
     assert_eq!(app.slide.target, 1.0);
-    app.config.weather = false;
-    app.sync_weather();
-    assert!(app.weather.card.is_none());
-    assert!(!app.weather_holds_open());
-    Ok(())
-}
-
-#[test]
-#[ignore = "Hidden owned forecast popup: no focus, capture, network request or live Dock changes"]
-fn native_forecast_popup_holds_autohide_ignores_foreign_events_and_closes() -> Result<()> {
-    use crate::{
-        appearance::{Look, Material},
-        weather::popup::{CLOSE, Context, Popup, data::Data},
-    };
-    use muelle_core::frame::DockEdge;
-    use windows::Win32::Foundation::RECT;
-    let _queue = queue()?;
-    let mut fixture = Fixture::new()?;
-    let app = &mut fixture.app;
-    app.config.auto_hide = true;
-    app.config.smart_hide = false;
-    let context = Context {
-        anchor: RECT {
-            left: -32000,
-            top: -31000,
-            right: -31780,
-            bottom: -30952,
-        },
-        screen: RECT {
-            left: -33000,
-            top: -33000,
-            right: -30000,
-            bottom: -30000,
-        },
-        edge: DockEdge::Bottom,
-        scale: 1.0,
-        look: Look {
-            material: Material::Frosted,
-            light: false,
-            glass: crate::appearance::Glass::Solid,
-        },
-        language: muelle_config::Language::Es,
-        temperature_unit: Default::default(),
-        revision: 0,
-        hour: 0,
-        has_data: false,
-    };
-    let data = Data::new(None, context.language, 0, Default::default());
-    let popup = Popup::new(&app.gfx, context, &data)?;
-    let source = popup.hwnd();
-    app.weather.popup = Some(popup);
-    app.hide_if_unused()?;
-    assert_eq!(
-        app.slide.target, 0.0,
-        "an open forecast must keep the Dock visible"
-    );
-    app.weather_popup_event(app.input, CLOSE)?;
-    assert!(
-        app.weather.popup.is_some(),
-        "a foreign or obsolete popup event is ignored"
-    );
-    app.weather_popup_event(source, CLOSE)?;
-    assert!(app.weather.popup.is_none());
-    app.hide_if_unused()?;
-    assert_eq!(
-        app.slide.target, 1.0,
-        "closing the forecast releases the autohide hold"
-    );
+    app.sync_cards();
+    assert!(app.clock.card.is_none());
+    assert!(!app.clock_holds_open());
     Ok(())
 }
 

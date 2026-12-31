@@ -791,7 +791,7 @@ impl App {
             self.render()?;
         } else {
             // An always-visible Dock may not redraw when the switcher opens.
-            self.sync_weather();
+            self.sync_cards();
         }
         if let Err(error) = self.start_following() {
             eprintln!("muelle: Alt+Tab: {error:#}");
@@ -826,7 +826,7 @@ impl App {
             .and_then(|()| self.hide_if_unused());
         // No followed selection means stop_following can skip rendering.
         // Resume retained clocks even if another surface failed to update.
-        self.sync_weather();
+        self.sync_cards();
         self.sync_companion();
         result
     }

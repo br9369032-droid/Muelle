@@ -2,7 +2,6 @@
 ; installer stops and starts it itself.
 !include "${__FILEDIR__}\taskbar.nsh"
 !define MUELLE_INSTALLER_DIRECTORY "${__FILEDIR__}"
-!include "${__FILEDIR__}\privacy-preferences.nsh"
 
 ; Quits the dock, gives the Windows taskbar back and waits for every
 ; muelle.exe (dock and watchdog) to exit, so its file can be replaced.
@@ -42,8 +41,7 @@
   ${EndIf}
 !macroend
 
-; Settings (muelle-settings.exe, the main binary) may still be running: the
-; window an update was started from, or a background update the dock began.
+; Settings (muelle-settings.exe, the main binary) may still be running.
 ; Only the dock, its helpers or Settings itself start it, and they are gone
 ; by now, so once stopped it stays stopped. Left to the template's Restart
 ; Manager check instead, a copy it could not end aborted the install with
@@ -90,14 +88,7 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ${If} $MuellePrivacyOffline = 1
-    Push "$APPDATA\Muelle"
-    Call MuelleApplyPrivacyPreferences
-    ${If} ${Errors}
-      Abort "Could not save privacy preferences. Muelle has not been started."
-    ${EndIf}
-  ${EndIf}
-  ; Updates keep whatever the user chose in Settings.
+  ; Reinstalls keep whatever the user chose in Settings.
   ${If} $UpdateMode <> 1
     ExecWait '"$INSTDIR\muelle.exe" --autostart on'
   ${EndIf}
@@ -112,7 +103,7 @@
     Abort "Windows taskbar restoration could not be verified. Uninstall stopped before removing Muelle or recovery data. Retry when Explorer is responding."
   ${EndIf}
   ; Removes the logon task (and an older Run entry), which would otherwise
-  ; keep pointing at the deleted muelle.exe. Updates keep it.
+  ; keep pointing at the deleted muelle.exe. Reinstalls keep it.
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "$INSTDIR\muelle.exe"
     ExecWait '"$INSTDIR\muelle.exe" --autostart off'

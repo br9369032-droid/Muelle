@@ -1,11 +1,11 @@
-//! The island's popups: AI usage, the music player, the volume capsule and
+//! The island's popups: the music player, the volume capsule and
 //! the progress bar.
 
 use anyhow::Result;
 use muelle_shell::status::Volume;
 use std::time::Instant;
 use windows::{
-    UI::Composition::{CompositionSurfaceBrush, SpriteVisual, VisualCollection},
+    UI::Composition::{CompositionSurfaceBrush, VisualCollection},
     core::Interface,
 };
 use windows_numerics::{Vector2, Vector3};
@@ -18,15 +18,11 @@ use crate::{
 
 use super::{
     Island, IslandAction, LibraryListHit, LibrarySearchHit, LibraryViewport, Look, MenuBar,
-    PLAYER_CARD_ROW, PLAYER_SOURCE_HEIGHT, ProgressControls, Span, UsageViewport, VolumeControls,
-    VolumeTrack,
+    PLAYER_CARD_ROW, PLAYER_SOURCE_HEIGHT, ProgressControls, Span, VolumeControls, VolumeTrack,
     controls::virtual_window,
     glyph,
-    island::{IslandGeometry, IslandProvider, track_title},
-    paint::{
-        add_panel_text, add_rounded_box, add_visual, draw_usage_row, retained_rounded_box, rgba,
-        usage_row_height,
-    },
+    island::{IslandGeometry, track_title},
+    paint::{add_rounded_box, add_visual, retained_rounded_box, rgba},
 };
 
 /// How far from the sides of the card the source arrows sit: in line with the
@@ -60,222 +56,7 @@ pub(crate) struct PlayerCanvas<'a> {
 
 use super::IslandHit;
 
-/// The usage panel's natural height for `providers`, before any scrolling.
-pub(crate) fn usage_panel_height(providers: &[IslandProvider<'_>]) -> f32 {
-    74.0 + providers
-        .iter()
-        .map(|(_, usage, _)| usage_row_height(usage))
-        .sum::<f32>()
-}
-
-/// The AI usage panel's surface state, borrowed by `MenuBar` or the Dock's
-/// usage popup so both draw the same panel.
-pub(crate) struct UsageCanvas<'a> {
-    pub(crate) island_hits: &'a mut Vec<IslandHit>,
-    pub(crate) usage_scroll: &'a mut f32,
-    pub(crate) usage_viewport: &'a mut Option<UsageViewport>,
-}
-
-impl UsageCanvas<'_> {
-    pub(crate) fn draw(
-        &mut self,
-        gfx: &Gfx,
-        content: &VisualCollection,
-        geometry: IslandGeometry,
-        island_height: f32,
-        refreshing: bool,
-        providers: &[IslandProvider<'_>],
-    ) -> Result<()> {
-        let c = &gfx.compositor;
-        let scale = geometry.scale;
-        let px = |v| geometry.px(v);
-        let island_width = geometry.width;
-        let ink = geometry.ink();
-        let title = strings::text();
-        add_panel_text(
-            gfx,
-            content,
-            title.usage_title,
-            px(28.0),
-            px(15.0),
-            scale,
-            13.0,
-            true,
-            ink,
-            0.94,
-        )?;
-        let button_text = if refreshing {
-            title.usage_refreshing
-        } else {
-            title.usage_refresh
-        };
-        let button_label = gfx.text_brush_sized(button_text, scale, 11.5, true, ink)?;
-        let button_width = button_label.width + px(20.0);
-        let button_height = px(27.0);
-        let button_left = island_width - px(23.0) - button_width;
-        let button_top = px(8.0);
-        add_rounded_box(
-            c,
-            content,
-            button_left,
-            button_top,
-            button_width,
-            button_height,
-            px(13.5),
-            geometry.control_fill(),
-            Some(geometry.border()),
-        )?;
-        add_visual(
-            c,
-            content,
-            &button_label.brush.cast()?,
-            button_left + px(10.0),
-            button_top + (button_height - button_label.height) / 2.0,
-            button_label.width,
-            button_label.height,
-        )?;
-        if !refreshing {
-            self.island_hits.push(geometry.hit(
-                button_left,
-                button_top,
-                button_width,
-                button_height,
-                IslandAction::Refresh,
-            ));
-        }
-        let body_top = px(42.0);
-        let body_height = (island_height - body_top - px(26.0)).max(0.0);
-        let content_height = px((usage_panel_height(providers) - 68.0).max(0.0));
-        let maximum = ((content_height - body_height) / scale).max(0.0);
-        *self.usage_scroll = self.usage_scroll.clamp(0.0, maximum);
-        let viewport = c.CreateContainerVisual()?;
-        viewport.SetOffset(Vector3::new(0.0, body_top, 0.0))?;
-        viewport.SetSize(Vector2::new(island_width, body_height))?;
-        viewport.SetClip(&c.CreateInsetClip()?)?;
-        let body = c.CreateContainerVisual()?;
-        body.SetSize(Vector2::new(island_width, content_height))?;
-        body.SetOffset(Vector3::new(0.0, -px(*self.usage_scroll), 0.0))?;
-        viewport.Children()?.InsertAtTop(&body)?;
-        content.InsertAtTop(&viewport)?;
-        let rows = body.Children()?;
-        let mut row_top = 6.0;
-        for (index, (provider, usage, accent)) in providers.iter().enumerate() {
-            let y = px(row_top);
-            row_top += usage_row_height(usage);
-            if index > 0 {
-                let inset = px(23.0);
-                add_visual(
-                    c,
-                    &rows,
-                    &c.CreateColorBrushWithColor(geometry.border())?.cast()?,
-                    inset,
-                    y - px(6.0),
-                    island_width - 2.0 * inset,
-                    1.0,
-                )?;
-            }
-            draw_usage_row(
-                gfx,
-                &rows,
-                *provider,
-                usage,
-                *accent,
-                scale,
-                geometry.light,
-                island_width,
-                y,
-            )?;
-        }
-        let bounds = (
-            geometry.left,
-            geometry.top + body_top,
-            geometry.left + island_width,
-            geometry.top + body_top + body_height,
-        );
-        if maximum > 0.0 {
-            let [up, down] = [
-                ('\u{E70E}', body_top + px(2.0), -1),
-                ('\u{E70D}', body_top + body_height - px(22.0), 1),
-            ]
-            .map(|(symbol, top, direction)| -> Result<SpriteVisual> {
-                let label = gfx.glyph_brush(&[(symbol, 1.0)], scale * 0.7, ink)?;
-                let visual = add_visual(
-                    c,
-                    content,
-                    &label.brush.cast()?,
-                    island_width - px(22.0) + (px(18.0) - label.width) / 2.0,
-                    top + (px(20.0) - label.height) / 2.0,
-                    label.width,
-                    label.height,
-                )?;
-                self.island_hits.push(geometry.hit(
-                    island_width - px(22.0),
-                    top,
-                    px(18.0),
-                    px(20.0),
-                    IslandAction::ScrollUsage(direction),
-                ));
-                Ok(visual)
-            });
-            let viewport = UsageViewport {
-                content: body,
-                maximum,
-                scale,
-                bounds,
-                up: up?,
-                down: down?,
-            };
-            viewport.position(*self.usage_scroll)?;
-            *self.usage_viewport = Some(viewport);
-        }
-        // One source-neutral timestamp must not make older observations look fresh.
-        let oldest_age = providers
-            .iter()
-            .filter_map(|provider| provider.1.age_minutes())
-            .max();
-        if let Some(minutes) = oldest_age {
-            let status = format!("{} {minutes} min", title.usage_updated);
-            let label = gfx.text_brush_sized(&status, scale, 11.0, false, ink)?;
-            add_visual(
-                c,
-                content,
-                &label.brush.cast()?,
-                (island_width - label.width) / 2.0,
-                island_height - px(21.0),
-                label.width,
-                label.height,
-            )?
-            .SetOpacity(0.53)?;
-        }
-        Ok(())
-    }
-}
-
 impl MenuBar {
-    pub(super) fn draw_usage_panel(
-        &mut self,
-        gfx: &Gfx,
-        content: &VisualCollection,
-        geometry: IslandGeometry,
-        island_height: f32,
-        look: &Look,
-        providers: &[IslandProvider<'_>],
-    ) -> Result<()> {
-        UsageCanvas {
-            island_hits: &mut self.island_hits,
-            usage_scroll: &mut self.usage_scroll,
-            usage_viewport: &mut self.usage_viewport,
-        }
-        .draw(
-            gfx,
-            content,
-            geometry,
-            island_height,
-            look.usage_refreshing,
-            providers,
-        )
-    }
-
     #[expect(
         clippy::too_many_arguments,
         reason = "The music popup shares layout geometry, theme look, track state and cover brush"

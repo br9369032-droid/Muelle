@@ -107,8 +107,6 @@ impl App {
                     scale: stage.scale,
                     revision: self.dock_shelf.revision,
                     language: strings::language(),
-                    temperature_unit: self.config.weather_temperature_unit,
-                    style: muelle_config::WeatherStyle::Glass,
                 })
             })
             .filter(|key| key.visible_bounds().is_some());
@@ -137,7 +135,7 @@ impl App {
             return;
         }
         if !moved {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
     }
 
@@ -171,7 +169,7 @@ impl App {
             .then(|| self.dock_shelf.popup.take())
             .flatten();
         if card.is_some() || popup.is_some() {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
         self.clock.drag = self
             .clock
@@ -264,7 +262,7 @@ impl App {
             let _ = KillTimer(Some(self.input), DOCK_SHELF_TIMER);
             WindowFromPoint(cursor_pos())
         };
-        self.queue_weather_graphics_trim();
+        self.queue_graphics_trim();
         self.dock_shelf_after_menu(pointer);
         self.hide_dock_after_shelf();
     }

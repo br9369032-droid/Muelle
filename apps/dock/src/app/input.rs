@@ -101,7 +101,7 @@ impl App {
         let (along, across) = stage.to_dock(point);
         // The fixed cards occupy the same Dock input bounds, but must never
         // start icon magnification when Windows routes a move here.
-        let over_weather = stage.places.all().any(|p| {
+        let over_cards = stage.places.all().any(|p| {
             let start = stage
                 .to_dock(POINT {
                     x: p.bounds.left,
@@ -121,9 +121,9 @@ impl App {
         }
 
         self.cursor = along;
-        let amount = if over_weather { 0.0 } else { 1.0 };
+        let amount = if over_cards { 0.0 } else { 1.0 };
         if !self.hovering || self.amount.target != amount || self.slide.target != 0.0 {
-            // Every part of the reveal strip opens the Dock. The weather tail
+            // Every part of the reveal strip opens the Dock. The cards' tail
             // holds it open without magnifying apps; it is not a pointer exit.
             self.hovering = true;
             self.amount.target = amount;
@@ -170,7 +170,7 @@ impl App {
                 HWND::default()
             }
         };
-        self.weather_after_menu(pointer);
+        self.cards_after_menu(pointer);
         if pointer == self.input {
             self.on_mouse_move()
         } else {

@@ -100,8 +100,6 @@ impl App {
             scale: stage.scale,
             revision: self.dock_monitor.revision,
             language: strings::language(),
-            temperature_unit: self.config.weather_temperature_unit,
-            style: muelle_config::WeatherStyle::Glass,
         };
         if key.visible_bounds().is_none() {
             self.suspend_dock_monitor();
@@ -140,7 +138,7 @@ impl App {
             muelle_shell::log::line(&format!("tarjeta monitor del dock: {error:#}"));
             return;
         }
-        self.queue_weather_graphics_trim();
+        self.queue_graphics_trim();
     }
 
     pub(super) fn dock_monitor_tick(&mut self) -> Result<()> {
@@ -189,7 +187,7 @@ impl App {
             }
         }
         if released {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
         if std::mem::take(&mut self.dock_monitor.hovering) && self.config.hides_automatically() {
             // SAFETY: Our own window, on its owning UI thread.

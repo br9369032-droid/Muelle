@@ -449,8 +449,6 @@ impl MenuBar {
             // Opened from an icon, not the island: resting on it, or above
             // its panel, keeps it open; moving along the bar closes it.
             self.icon_row_span
-        } else if self.panel == Some(Island::Usage) && self.usage_span.width() > 0.0 {
-            self.usage_span
         } else if self.panel == Some(Island::Shelf) && self.shelf_span.width() > 0.0 {
             self.shelf_span
         } else {
@@ -550,7 +548,6 @@ impl MenuBar {
                         }
                         Action::TrayIcon(id) => Tip::Tray(*id),
                         Action::Sound if self.status.volume.is_some() => Tip::Volume,
-                        Action::Weather => Tip::Weather,
                         _ => return None,
                     };
                     Some((tip, (*left, *right)))
@@ -564,7 +561,6 @@ impl MenuBar {
         }
         let battery = self.look.as_ref().and_then(|look| look.battery);
         let volume = self.status.volume;
-        let weather = self.weather.as_ref();
         if let Some(status_tip) = &mut self.status_tip {
             let next = at.map(|(tip, _)| tip);
             if entered_tray(status_tip.showing(), next)
@@ -584,9 +580,6 @@ impl MenuBar {
                     battery.map_or_else(String::new, |b| format!("{}%", b.percent))
                 }
                 Some(Tip::Volume) => volume.map_or_else(String::new, |v| format!("{}%", v.percent)),
-                Some(Tip::Weather) => {
-                    weather.map_or_else(String::new, |(_, weather)| weather.tip.clone())
-                }
                 Some(Tip::AppVolume(_)) | None => String::new(),
             });
         }

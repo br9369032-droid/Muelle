@@ -39,8 +39,6 @@ pub(super) struct HitZones {
     pub(super) bar_bottom: i32,
     /// The island, from left to right.
     pub(super) triggers: (i32, i32),
-    /// AI capsules apart from the island, else empty.
-    pub(super) usage: (i32, i32),
     /// The popup under it, with its bottom edge.
     pub(super) panel: (i32, i32),
     pub(super) panel_bottom: i32,
@@ -58,7 +56,6 @@ impl HitZones {
         let in_panel = point.y >= self.bar_bottom && point.y < self.panel_bottom;
         (in_bar
             && (within(self.triggers)
-                || within(self.usage)
                 || within(self.speaker)
                 || within(self.shelf)))
             || (in_panel && within(self.panel))

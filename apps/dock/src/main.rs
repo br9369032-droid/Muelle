@@ -6,7 +6,6 @@
 //! - `muelle --restore`           restores the Windows taskbar
 //! - `muelle --autostart on|off`  enables or disables startup with Windows
 //! - `muelle --guard <pid>`       internal watchdog process
-//! - `muelle --usage-worker`      internal one-shot quota reader
 //! - `muelle --shell-worker`      internal one-shot shell action
 //! - `muelle --search-worker <pid>` internal search window process
 
@@ -29,7 +28,6 @@ mod dock_popup;
 mod dock_quote;
 mod dock_shelf;
 mod dock_status;
-mod dock_usage;
 mod drop;
 mod edge_watch;
 mod flight;
@@ -61,7 +59,6 @@ mod strings;
 mod thumbnails;
 use muelle_shell::tiles;
 mod tray;
-mod usage;
 mod weather;
 
 use std::env;
@@ -139,8 +136,6 @@ fn main() -> Result<()> {
         [guard::LAUNCH_FLAG, pid, recovery::RECOVERED_FLAG] => {
             guard::launch_detached(pid.parse().context("pid no válido")?, true)
         }
-        ["--usage-worker"] => usage::worker_main(None),
-        ["--usage-worker", "--scope", scope] => usage::worker_main(Some(scope)),
         [accessories::FLAG] => accessories::worker_main(None),
         [accessories::FLAG, visibility] => accessories::worker_main(Some(visibility)),
         [accessories::USB_FLAG] => accessories::usb_worker_main(),

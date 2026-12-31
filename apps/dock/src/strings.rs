@@ -47,25 +47,10 @@ pub struct Strings {
     pub task_manager: &'static str,
     pub windows_settings: &'static str,
     pub accessories_title: &'static str,
-    pub usage_title: &'static str,
-    /// The five-hour and seven-day limits, short, on the Dock's usage card.
-    pub usage_session: &'static str,
-    pub usage_weekly: &'static str,
-    pub usage_refresh: &'static str,
     pub claude_permission: &'static str,
     pub claude_question: &'static str,
     pub claude_done: &'static str,
     pub notice_open: &'static str,
-    pub usage_refreshing: &'static str,
-    pub usage_sign_in: &'static str,
-    pub usage_claude_sign_in: &'static str,
-    pub usage_gemini_sign_in: &'static str,
-    pub usage_unavailable: &'static str,
-    pub usage_loading: &'static str,
-    pub usage_stale: &'static str,
-    pub usage_resets: &'static str,
-    pub usage_updated: &'static str,
-    pub usage_used: &'static str,
     pub media_title: &'static str,
     /// The island's label for Muelle's own player with no track yet.
     pub media_idle: &'static str,
@@ -82,7 +67,6 @@ pub struct Strings {
     pub keyboard_settings: &'static str,
     /// The island's context menu: hide the part right-clicked, or open its page.
     pub island_hide_player: &'static str,
-    pub island_hide_usage: &'static str,
     pub island_settings: &'static str,
     /// The shelf's popup title.
     pub shelf_title: &'static str,

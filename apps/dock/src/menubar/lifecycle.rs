@@ -11,7 +11,6 @@ use muelle_shell::{
     watch::RegistryWatch,
 };
 use std::{
-    rc::Rc,
     sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
@@ -38,15 +37,12 @@ const DIMMED_OPACITY: f32 = 0.55;
 /// How long the bar takes to dim or brighten.
 const DIM_MS: i64 = 150;
 
-use crate::{
-    accessories, bluetooth, edge_watch, gfx::Gfx, media, tray, usage::Monitor as UsageMonitor,
-};
+use crate::{accessories, bluetooth, edge_watch, gfx::Gfx, media, tray};
 
 use super::{
     ACCESSORIES_CHANGED, APPBAR_CALLBACK, AUDIO_CHANGED, AUDIO_TICK_PENDING, BLUETOOTH_CHANGED,
-    BarWeather, HEIGHT, Island, Look, MEDIA_CHANGED, MenuBar, MenuBarWidgets, Mirror,
-    REGISTRY_CHANGED, STATUS_CHANGED, Span, Status, TRAY_CHANGED, TRAY_REGISTRY_CHANGED,
-    WeatherKey, keyboard, shelf_panel,
+    HEIGHT, Island, Look, MEDIA_CHANGED, MenuBar, MenuBarWidgets, Mirror, REGISTRY_CHANGED,
+    STATUS_CHANGED, Span, Status, TRAY_CHANGED, TRAY_REGISTRY_CHANGED, keyboard, shelf_panel,
     window::{ISLAND_HOOK_WINDOW, bar_proc, mirror_proc, set_hit_zones},
 };
 
@@ -158,7 +154,6 @@ impl MenuBar {
             accessory_retry_at: Instant::now() + Duration::from_secs(60),
             monitor: None,
             monitor_reading: muelle_shell::monitor::Reading::default(),
-            weather: None,
             monitor_widths: (0.0, [0.0; 2]),
             hwnd,
             backdrop_armed,
@@ -196,8 +191,6 @@ impl MenuBar {
             clock_target: None,
             quotes: crate::quote::Quotes::default(),
             focus: None,
-            usage: None,
-            usage_anchors: Vec::new(),
             cue: None,
             online: None,
             offline_since: None,
@@ -241,8 +234,6 @@ impl MenuBar {
             volume_controls: None,
             progress_controls: None,
             progress_timer: false,
-            usage_scroll: 0.0,
-            usage_viewport: None,
             suppress_volume_release: false,
             panel: None,
             hover_island: None,
@@ -251,7 +242,6 @@ impl MenuBar {
             panel_epoch: 0,
             visual_height: 0,
             triggers_span: Span::default(),
-            usage_span: Span::default(),
             shelf_span: Span::default(),
             shelf_press: None,
             tray_order: Vec::new(),
@@ -576,14 +566,6 @@ impl MenuBar {
             .find(|bar| bar.hwnd.0 as isize == hwnd)
     }
 
-    /// Where the weather is on the bar whose window is `hwnd`, this or a copy.
-    pub fn weather_button_of(&self, hwnd: isize) -> Option<RECT> {
-        std::iter::once(self)
-            .chain(&self.mirrors)
-            .find(|bar| bar.hwnd.0 as isize == hwnd)?
-            .weather_button()
-    }
-
     /// This bar, or the copy that `button`, on screen, belongs to.
     pub fn bar_at(&mut self, button: RECT) -> &mut MenuBar {
         let x = (button.left + button.right) / 2;
@@ -704,19 +686,17 @@ impl MenuBar {
         self.look = Some(look);
     }
 
-    /// Runs `action` on the copy at `index` with the primary bar's player,
-    /// volume and usage readers: its popups show and control the same ones,
+    /// Runs `action` on the copy at `index` with the primary bar's player
+    /// and volume readers: its popups show and control the same ones,
     /// and nothing is read twice. They come back afterwards.
     pub(super) fn lend<R>(&mut self, index: usize, action: impl FnOnce(&mut MenuBar) -> R) -> R {
         let bar = &mut self.mirrors[index];
         bar.media = self.media.take();
         bar.audio = self.audio.take();
-        bar.usage = self.usage.take();
         bar.tray = self.tray.take();
         let result = action(bar);
         self.media = bar.media.take();
         self.audio = bar.audio.take();
-        self.usage = bar.usage.take();
         self.tray = bar.tray.take();
         self.sync_music_meter();
         result
@@ -820,20 +800,6 @@ impl MenuBar {
         self.refresh(gfx)
     }
 
-    /// Attaches or detaches the usage monitor `App` shares with the Dock.
-    pub fn set_usage_monitor(&mut self, gfx: &Gfx, usage: Option<Rc<UsageMonitor>>) -> Result<()> {
-        let same = match (&self.usage, &usage) {
-            (Some(a), Some(b)) => Rc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
-            return Ok(());
-        }
-        self.usage = usage;
-        self.refresh(gfx)
-    }
-
     /// Attaches or detaches a shared `media::Watch` owned by `App`.
     pub fn set_media_watch(&mut self, gfx: &Gfx, watch: Option<Arc<media::Watch>>) -> Result<()> {
         let same = match (&self.media, &watch) {
@@ -870,22 +836,6 @@ impl MenuBar {
         self.local_music_enabled = enabled;
         self.local_music_folder = folder;
         self.refresh(gfx)
-    }
-
-    /// What the weather shown was made from; none while it is off.
-    pub fn weather_key(&self) -> Option<WeatherKey> {
-        self.weather.as_ref().map(|(key, _)| *key)
-    }
-
-    pub fn set_weather(
-        &mut self,
-        gfx: &Gfx,
-        weather: Option<(WeatherKey, BarWeather)>,
-    ) -> Result<()> {
-        let same = self.weather.as_ref().map(|(_, shown)| shown)
-            == weather.as_ref().map(|(_, shown)| shown);
-        self.weather = weather;
-        if same { Ok(()) } else { self.refresh(gfx) }
     }
 
     /// Whether a bar is there to be read, not hidden for a full-screen app.

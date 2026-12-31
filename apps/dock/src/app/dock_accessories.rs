@@ -197,8 +197,6 @@ impl App {
                     scale: stage.scale,
                     revision: self.dock_accessories.revision,
                     language: strings::language(),
-                    temperature_unit: self.config.weather_temperature_unit,
-                    style: muelle_config::WeatherStyle::Glass,
                 })
             })
             .filter(|key| key.visible_bounds().is_some());
@@ -223,13 +221,13 @@ impl App {
             return;
         }
         if !moved {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
     }
 
     fn suspend_dock_accessories(&mut self) {
         if self.dock_accessories.card.take().is_some() {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
         self.clock.drag = self
             .clock

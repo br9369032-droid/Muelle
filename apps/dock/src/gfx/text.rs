@@ -449,7 +449,7 @@ impl Gfx {
         })
     }
 
-    /// Text at a chosen logical font size for the expanded usage panel.
+    /// Text at a chosen logical font size for an expanded panel.
     pub fn text_brush_sized(
         &self,
         text: &str,

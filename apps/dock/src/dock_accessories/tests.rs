@@ -136,8 +136,6 @@ fn native_accessory_cards_draw_every_layout() -> Result<()> {
                     scale: 1.5,
                     revision: 0,
                     language: muelle_config::Language::Es,
-                    temperature_unit: Default::default(),
-                    style: Default::default(),
                 };
                 cards.push(Card::new(&gfx, key, &AccessoriesFace(&model))?);
             }

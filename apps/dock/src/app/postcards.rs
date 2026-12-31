@@ -109,7 +109,7 @@ impl App {
 
     pub(super) fn close_postcard(&mut self) {
         if self.postcards.shown.take().is_some() {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
     }
 

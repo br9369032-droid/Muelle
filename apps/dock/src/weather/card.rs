@@ -1,10 +1,9 @@
 use super::Placement;
 use crate::{
     appearance::Look,
-    gfx::{Gfx, Ink, LabelBrush, WeatherGlyph},
+    gfx::{Gfx, Ink, LabelBrush},
 };
 use anyhow::Result;
-use muelle_config::WeatherStyle;
 use std::sync::OnceLock;
 use windows::{
     UI::{
@@ -49,9 +48,6 @@ pub struct Key {
     pub scale: f32,
     pub revision: u64,
     pub language: muelle_config::Language,
-    pub temperature_unit: muelle_config::WeatherTemperatureUnit,
-    /// What the weather is drawn on; the clock is always on the glass.
-    pub style: muelle_config::WeatherStyle,
 }
 
 impl Key {
@@ -75,43 +71,15 @@ impl Key {
             && self.scale == other.scale
             && self.revision == other.revision
             && self.language == other.language
-            && self.temperature_unit == other.temperature_unit
-            && self.style == other.style
     }
 }
 
-pub struct Model {
-    pub degrees: String,
-    pub title: String,
-    pub subtitle: String,
-    pub glyph: WeatherGlyph,
-}
-
-/// What a card shows: the weather, or the clock (`super::clock::Face`).
+/// What a card shows: the clock, the player, and their kin.
 pub trait Face {
     /// Draws into `root`, `width` by `height` pixels, already rounded.
     fn paint(&self, gfx: &Gfx, key: Key, root: &ContainerVisual, size: Vector2) -> Result<()>;
     /// What a screen reader reads for the card.
     fn caption(&self, key: Key) -> String;
-}
-
-impl Face for Model {
-    fn paint(&self, gfx: &Gfx, key: Key, root: &ContainerVisual, size: Vector2) -> Result<()> {
-        paint_weather(gfx, key, self, root, size.X, size.Y)
-    }
-    fn caption(&self, key: Key) -> String {
-        format!(
-            "{}{} · {} · {}",
-            self.degrees.trim_end_matches('°'),
-            if self.degrees == "—" {
-                ""
-            } else {
-                key.temperature_unit.symbol()
-            },
-            self.title,
-            self.subtitle
-        )
-    }
 }
 
 pub struct Card {
@@ -126,7 +94,7 @@ impl Card {
         apply_crop(&root, key)?;
         let visible = key
             .visible_bounds()
-            .ok_or_else(|| anyhow::anyhow!("weather outside monitor"))?;
+            .ok_or_else(|| anyhow::anyhow!("card outside monitor"))?;
         let hwnd = create(visible)?;
         let target = unsafe {
             gfx.compositor
@@ -160,10 +128,7 @@ impl Card {
             self.target.SetRoot(&next)?;
             super::close_tree(&previous);
         }
-        if self.key.revision != key.revision
-            || self.key.language != key.language
-            || self.key.temperature_unit != key.temperature_unit
-        {
+        if self.key.revision != key.revision || self.key.language != key.language {
             self.caption(key, model)?;
         }
         self.reposition(key)
@@ -174,7 +139,7 @@ impl Card {
         if self.key.placement != key.placement || self.key.screen != key.screen {
             let r = key
                 .visible_bounds()
-                .ok_or_else(|| anyhow::anyhow!("weather outside monitor"))?;
+                .ok_or_else(|| anyhow::anyhow!("card outside monitor"))?;
             // Crop the actual HWND too: no transparent input area or pixels
             // may slide onto a different monitor across this screen's edge.
             self.crop(key)?;
@@ -340,41 +305,10 @@ pub(crate) fn glass_tile(
     Ok(ink)
 }
 
-/// The weather's blue sky, deeper at night: one static gradient, no
-/// backdrop, capture, shader or animation. Its text is light.
-fn sky_tile(gfx: &Gfx, model: &Model, root: &ContainerVisual, size: Vector2) -> Result<Ink> {
-    let tint = gfx.compositor.CreateLinearGradientBrush()?;
-    tint.SetStartPoint(Vector2::new(0.0, 0.0))?;
-    tint.SetEndPoint(Vector2::new(1.0, 1.0))?;
-    let night = matches!(model.glyph, WeatherGlyph::Moon | WeatherGlyph::NightCloud);
-    let colors = if night {
-        [(0.0, (54, 105, 174)), (1.0, (28, 53, 112))]
-    } else {
-        [(0.0, (81, 174, 233)), (1.0, (39, 112, 211))]
-    };
-    for (at, (red, green, blue)) in colors {
-        tint.ColorStops()?
-            .Append(&gfx.compositor.CreateColorGradientStopWithOffsetAndColor(
-                at,
-                Color {
-                    A: 255,
-                    R: red,
-                    G: green,
-                    B: blue,
-                },
-            )?)?;
-    }
-    let sky = gfx.compositor.CreateSpriteVisual()?;
-    sky.SetSize(size)?;
-    sky.SetBrush(&tint)?;
-    root.Children()?.InsertAtTop(&sky)?;
-    Ok(Ink::Light)
-}
-
 fn apply_crop(root: &ContainerVisual, key: Key) -> Result<()> {
     let visible = key
         .visible_bounds()
-        .ok_or_else(|| anyhow::anyhow!("weather outside monitor"))?;
+        .ok_or_else(|| anyhow::anyhow!("card outside monitor"))?;
     let full = key.placement.bounds;
     root.SetOffset(Vector3::new(
         (full.left - visible.left) as f32,
@@ -396,121 +330,6 @@ fn surface(gfx: &Gfx, key: Key, model: &dyn Face) -> Result<ContainerVisual> {
     root.SetClip(&gfx.compositor.CreateGeometricClipWithGeometry(&round)?)?;
     model.paint(gfx, key, &root, Vector2::new(width, height))?;
     Ok(root)
-}
-
-fn paint_weather(
-    gfx: &Gfx,
-    key: Key,
-    model: &Model,
-    root: &ContainerVisual,
-    width: f32,
-    height: f32,
-) -> Result<()> {
-    let size = Vector2::new(width, height);
-    let ink = match key.style {
-        WeatherStyle::Sky => sky_tile(gfx, model, root, size)?,
-        WeatherStyle::Glass => glass_tile(gfx, key, root, size)?,
-    };
-    if key.placement.compact && height > width {
-        // A side Dock remains narrow: upright degrees above an illustration,
-        // rather than rotated text or an external floating weather window.
-        let u = width / 48.0;
-        let degrees = gfx.text_brush_fitted(
-            &model.degrees,
-            u,
-            24.0,
-            false,
-            ink,
-            (width - 8.0 * u).max(1.0),
-        )?;
-        let x = ((width - degrees.width) / 2.0).max(0.0);
-        label(gfx, root, degrees, x, 6.0 * u, 1.0)?;
-        let side = width * 1.1;
-        let icon = gfx.weather_icon(model.glyph, side / 40.0)?;
-        add(
-            gfx,
-            root,
-            &icon,
-            (width - side) / 2.0,
-            (height - side - 3.0 * u).max(0.0),
-            side,
-            side,
-        )?;
-    } else {
-        let u = height / 48.0;
-        let side = height * 1.22;
-        let icon_left = width - side * 0.82;
-        let has_degrees = model.degrees != "—";
-        let (text_width, show_degrees) =
-            horizontal_text_width(width, height, key.placement.compact, has_degrees);
-        let degrees_x = (width - 104.0 * u).max(10.0 * u);
-        // Compact along the bottom (#198): the same degrees and sky, without
-        // the place and the conditions before them.
-        if let Some(text_width) = text_width {
-            label(
-                gfx,
-                root,
-                gfx.text_brush_fitted(&model.title, u, 11.5, true, ink, text_width)?,
-                12.0 * u,
-                7.0 * u,
-                1.0,
-            )?;
-            label(
-                gfx,
-                root,
-                gfx.text_brush_fitted(&model.subtitle, u, 10.5, false, ink, text_width)?,
-                12.0 * u,
-                27.0 * u,
-                0.82,
-            )?;
-        }
-        if show_degrees {
-            let font = match model.degrees.chars().count() {
-                5.. => 23.0,
-                4 => 29.0,
-                _ => 36.0,
-            };
-            let degrees = gfx.text_brush_fitted(&model.degrees, u, font, false, ink, 63.0 * u)?;
-            let y = ((height - degrees.height) / 2.0).max(0.0);
-            label(gfx, root, degrees, degrees_x, y, 1.0)?;
-        }
-        // Art can bleed into the rounded right edge, as in the reference.
-        // It is clipped by the tile, never by the neighboring app's bounds.
-        let icon = gfx.weather_icon(model.glyph, side / 40.0)?;
-        add(
-            gfx,
-            root,
-            &icon,
-            icon_left,
-            (height - side) * 0.5,
-            side,
-            side,
-        )?;
-    }
-    Ok(())
-}
-
-/// Computes the text column width and whether to paint the large degrees column
-/// on a horizontal weather card. When no temperature is available (`—`) in full
-/// mode, omitting the placeholder dash gives setup/loading labels room to read
-/// cleanly without truncating.
-fn horizontal_text_width(
-    width: f32,
-    height: f32,
-    compact: bool,
-    has_degrees: bool,
-) -> (Option<f32>, bool) {
-    if compact {
-        return (None, true);
-    }
-    let u = height / 48.0;
-    if has_degrees {
-        let degrees_x = (width - 104.0 * u).max(10.0 * u);
-        (Some((degrees_x - 18.0 * u).max(1.0)), true)
-    } else {
-        let icon_left = width - height * 1.22 * 0.82;
-        (Some((icon_left - 18.0 * u).max(1.0)), false)
-    }
 }
 
 fn create(r: RECT) -> Result<HWND> {
@@ -562,7 +381,7 @@ fn create(r: RECT) -> Result<HWND> {
     }
 }
 
-/// What the card's window tells the app, as `crate::app::weather_signal`'s
+/// What the card's window tells the app, as `crate::app::card_signal`'s
 /// event: the pointer left or entered it, it was clicked or right-clicked,
 /// or it is being dragged along the Dock to another place among the cards.
 pub mod event {
@@ -611,7 +430,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
     let set = |value: isize| unsafe {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, value);
     };
-    let signal = |event: usize| crate::app::weather_signal(hwnd, event);
+    let signal = |event: usize| crate::app::card_signal(hwnd, event);
     match msg {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => {
@@ -721,172 +540,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
 mod tests {
     use super::*;
     use crate::appearance::Material;
-    use windows::{
-        UI::Composition::{CompositionBackdropBrush, SpriteVisual},
-        Win32::{
-            Foundation::RECT,
-            System::WinRT::{
-                CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-                DispatcherQueueOptions,
-            },
-            UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, IsWindow},
-        },
-    };
-
-    fn backdrops(root: &ContainerVisual) -> Result<usize> {
-        let mut count = 0;
-        if let Ok(sprite) = root.cast::<SpriteVisual>()
-            && let Ok(brush) = sprite.Brush()
-            && brush.cast::<CompositionBackdropBrush>().is_ok()
-        {
-            count += 1;
-        }
-        for visual in root.Children()? {
-            if let Ok(child) = visual.cast::<ContainerVisual>() {
-                count += backdrops(&child)?;
-            }
-        }
-        Ok(count)
-    }
-
-    #[test]
-    #[ignore = "Offscreen weather cards only; no location, network, real Dock or focus changes"]
-    fn native_weather_cards_retain_windows_clip_the_sky_and_bound_materials() -> Result<()> {
-        let _queue = unsafe {
-            CreateDispatcherQueueController(DispatcherQueueOptions {
-                dwSize: size_of::<DispatcherQueueOptions>() as u32,
-                threadType: DQTYPE_THREAD_CURRENT,
-                apartmentType: DQTAT_COM_STA,
-            })?
-        };
-        let gfx = Gfx::new()?;
-        for scale in [1.0, 1.25, 1.5, 2.0] {
-            for material in Material::ALL {
-                for light in [false, true] {
-                    for glass in crate::appearance::Glass::ALL {
-                        // Full, on a side Dock, and compact along the bottom (#198).
-                        for (width, height, compact) in [
-                            (220.8, 48.0, false),
-                            (48.0, 105.6, true),
-                            (115.2, 48.0, true),
-                        ] {
-                            let bounds = RECT {
-                                left: -32000,
-                                top: -32000,
-                                right: -32000 + (width * scale) as i32,
-                                bottom: -32000 + (height * scale) as i32,
-                            };
-                            let key = Key {
-                                placement: Placement { bounds, compact },
-                                screen: RECT {
-                                    left: -33000,
-                                    top: -33000,
-                                    right: -30000,
-                                    bottom: -30000,
-                                },
-                                look: Look {
-                                    material,
-                                    light,
-                                    glass,
-                                },
-                                scale,
-                                revision: 0,
-                                language: muelle_config::Language::Es,
-                                temperature_unit: Default::default(),
-                                // Both styles (#201), on every material, at
-                                // half the scales each.
-                                style: if scale == 1.25 || scale == 2.0 {
-                                    WeatherStyle::Glass
-                                } else {
-                                    WeatherStyle::Sky
-                                },
-                            };
-                            let model = Model {
-                                degrees: "-100°".into(),
-                                title: "Parcialmente nublado".into(),
-                                subtitle: "Ubicación actual".into(),
-                                glyph: WeatherGlyph::PartlyCloudy,
-                            };
-                            let mut card = Card::new(&gfx, key, &model)?;
-                            let hwnd = card.hwnd();
-                            assert_ne!(
-                                unsafe { GetForegroundWindow() },
-                                hwnd,
-                                "the non-activating card must not take focus"
-                            );
-                            let root: ContainerVisual = card.target.Root()?.cast()?;
-                            assert_eq!(backdrops(&root)?, 0, "neither style adds a backdrop");
-                            assert!(root.Clip().is_ok());
-                            // The weather illustration deliberately bleeds past
-                            // the right edge; the root's rounded clip bounds it.
-                            let retained = root.clone();
-                            let moved = Key {
-                                placement: Placement {
-                                    bounds: RECT {
-                                        left: bounds.left + 1,
-                                        right: bounds.right + 1,
-                                        ..bounds
-                                    },
-                                    compact,
-                                },
-                                ..key
-                            };
-                            card.update(&gfx, moved, &model)?;
-                            assert!(
-                                card.target.Root()?
-                                    == retained.cast::<windows::UI::Composition::Visual>()?,
-                                "moving the Dock must not rasterize weather text or art"
-                            );
-                            let clipped = Key {
-                                screen: RECT {
-                                    left: bounds.left + 10,
-                                    ..key.screen
-                                },
-                                ..key
-                            };
-                            card.update(&gfx, clipped, &model)?;
-                            let mut native_bounds = RECT::default();
-                            unsafe { GetWindowRect(hwnd, &mut native_bounds)? };
-                            assert_eq!(
-                                Some(native_bounds),
-                                clipped.visible_bounds(),
-                                "the input window must not leak onto an adjacent monitor"
-                            );
-                            assert_eq!(card.target.Root()?.Offset()?.X, -10.0);
-                            assert!(
-                                card.target.Root()?
-                                    == retained.cast::<windows::UI::Composition::Visual>()?
-                            );
-                            card.update(
-                                &gfx,
-                                Key { revision: 1, ..key },
-                                &Model {
-                                    degrees: "17°".into(),
-                                    title: "Clear".into(),
-                                    subtitle: "Current location".into(),
-                                    glyph: WeatherGlyph::Sun,
-                                },
-                            )?;
-                            assert_eq!(
-                                card.hwnd(),
-                                hwnd,
-                                "a data update must keep the input window"
-                            );
-                            assert!(unsafe { IsWindow(Some(hwnd)) }.as_bool());
-                            assert_ne!(
-                                unsafe { GetForegroundWindow() },
-                                hwnd,
-                                "updating or moving the card must not take focus"
-                            );
-                            drop(card);
-                            assert!(!unsafe { IsWindow(Some(hwnd)) }.as_bool());
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
+    use windows::Win32::Foundation::RECT;
 
     #[test]
     fn same_surface_invalidates_when_theme_look_changes_but_not_on_translation() {
@@ -914,8 +568,6 @@ mod tests {
             scale: 1.0,
             revision: 123,
             language: muelle_config::Language::Es,
-            temperature_unit: Default::default(),
-            style: Default::default(),
         };
         let moved = Key {
             placement: Placement {
@@ -938,27 +590,6 @@ mod tests {
         };
         assert!(base.same_surface(moved));
         assert!(!base.same_surface(light));
-        // Sky or glass (#201) draws another card.
-        let glass = Key {
-            style: muelle_config::WeatherStyle::Glass,
-            ..base
-        };
-        assert!(!base.same_surface(glass));
     }
 
-    #[test]
-    fn empty_full_weather_card_omits_placeholder_dash_and_widens_text_column() {
-        let (with_temp, show_with_temp) = horizontal_text_width(192.0, 48.0, false, true);
-        let (without_temp, show_without_temp) = horizontal_text_width(192.0, 48.0, false, false);
-        assert!(show_with_temp);
-        assert!(!show_without_temp);
-        assert!(without_temp > with_temp);
-        assert!(without_temp.is_some_and(|w| w > 120.0));
-
-        // Compact cards keep the placeholder dash since they have no text column.
-        assert_eq!(
-            horizontal_text_width(115.0, 48.0, true, false),
-            (None, true)
-        );
-    }
 }

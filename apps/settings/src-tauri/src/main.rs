@@ -1,9 +1,5 @@
 //! Muelle settings: a separate process that exists only while its window is
 //! open. It edits the configuration file and tells the dock to reload it.
-//!
-//! With `--update` it opens no window: the dock starts it that way once a
-//! day, while the user is away, to install a newer version if there is one.
-//! It exits as soon as it knows there is none.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -15,17 +11,13 @@ mod mascot_reference;
 mod navigation;
 mod search;
 mod wallpapers;
-mod weather;
-mod weather_cities;
-mod weather_locality;
 
-use std::{env, io, path::PathBuf, process::Command, sync::Mutex, time::Duration};
+use std::{env, io, path::PathBuf, process::Command};
 
 use muelle_config::Config;
 use muelle_shell::{autostart, dock_link, launcher};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindowBuilder};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
 
 /// The dock is installed next to this app.
 fn dock_exe() -> io::Result<PathBuf> {
@@ -202,62 +194,6 @@ async fn set_autostart(enabled: bool) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
-/// The update found by the last check, kept until the user installs it.
-#[derive(Default)]
-struct PendingUpdate(Mutex<Option<Update>>);
-
-/// Asks GitHub Releases for a newer version; returns it, if any. Only runs
-/// while Settings is open: the dock itself never touches the network.
-#[tauri::command]
-async fn check_update(
-    app: tauri::AppHandle,
-    pending: State<'_, PendingUpdate>,
-) -> Result<Option<UpdateInfo>, String> {
-    let update = app
-        .updater()
-        .map_err(|error| error.to_string())?
-        .check()
-        .await
-        .map_err(|error| error.to_string())?;
-    let info = update.as_ref().map(|update| UpdateInfo {
-        version: update.version.clone(),
-        notes: update.body.clone().filter(|notes| is_release_page(notes)),
-    });
-    *pending.0.lock().map_err(|error| error.to_string())? = update;
-    Ok(info)
-}
-
-/// What the window shows about an available update.
-#[derive(Serialize)]
-struct UpdateInfo {
-    version: String,
-    /// The release page, when the manifest points at one.
-    notes: Option<String>,
-}
-
-/// Download progress, sent to the window as `update-progress`.
-#[derive(Clone, Serialize)]
-struct Progress {
-    downloaded: u64,
-    total: Option<u64>,
-}
-
-const RELEASES: &str = "https://github.com/crafter-station/Muelle/releases/";
-
-/// The update manifest is not signed (only the installer is), so the only
-/// link it may open is a release page of this repository.
-fn is_release_page(url: &str) -> bool {
-    url.starts_with(RELEASES) && !url.contains(char::is_whitespace)
-}
-
-#[tauri::command]
-fn open_release_notes(url: String) -> Result<(), String> {
-    if !is_release_page(&url) {
-        return Err("enlace no permitido".into());
-    }
-    launcher::open(&url).map_err(|error| error.to_string())
-}
-
 /// A fixed destination: this command cannot launch arbitrary frontend input.
 #[tauri::command]
 async fn open_repository() -> Result<(), String> {
@@ -352,64 +288,6 @@ async fn menu_icon_preview(path: String) -> Option<String> {
     .flatten()
 }
 
-/// Downloads the signed installer and runs it; the installer stops the dock,
-/// replaces both apps and starts the dock again. This process exits.
-#[tauri::command]
-async fn install_update(
-    app: tauri::AppHandle,
-    pending: State<'_, PendingUpdate>,
-) -> Result<(), String> {
-    // Cloned, not taken: if the download fails the user can try again.
-    let update = pending
-        .0
-        .lock()
-        .map_err(|error| error.to_string())?
-        .clone()
-        .ok_or("no hay ninguna actualización pendiente")?;
-    let mut downloaded = 0u64;
-    update
-        .download_and_install(
-            |chunk, total| {
-                downloaded += chunk as u64;
-                let _ = app.emit("update-progress", Progress { downloaded, total });
-            },
-            || {},
-        )
-        .await
-        .map_err(|error| error.to_string())
-}
-
-/// The argument the dock starts this app with for a background update.
-const UPDATE_ARG: &str = "--update";
-
-/// Checks for a newer version and installs it without asking, as the user
-/// chose in Settings; the installer stops and restarts the dock. Exits when
-/// there is nothing to do or anything fails: the next try is tomorrow.
-async fn update_in_background(app: AppHandle) {
-    let config = get_config();
-    let allowed = config.check_updates && config.auto_update;
-    let found = match app.updater_builder().timeout(Duration::from_secs(60)) {
-        // The installer starts the dock again; this app need not come back.
-        builder if allowed => match builder.restart_after_install(false).build() {
-            Ok(updater) => updater.check().await.ok().flatten(),
-            Err(_) => None,
-        },
-        _ => None,
-    };
-    // Opening Settings meanwhile lands in this process (single instance):
-    // then it stays as the user's Settings, which shows the update itself,
-    // and installing must not close it under them.
-    let window_opened = || app.get_webview_window("main").is_some();
-    if let Some(update) = found.filter(|_| !window_opened())
-        && let Err(error) = update.download_and_install(|_, _| {}, || {}).await
-    {
-        eprintln!("muelle-settings: actualización: {error}");
-    }
-    if !window_opened() {
-        app.exit(0);
-    }
-}
-
 /// Opens the Settings window, or brings it forward if it is open.
 fn show_window(app: &AppHandle, point: Option<(i32, i32)>) {
     if let Some(window) = app.get_webview_window("main") {
@@ -465,10 +343,6 @@ fn defer_launch(dispatch: impl FnOnce() + Send + 'static) {
 
 fn handle_launch(app: &AppHandle, args: &[String]) {
     let section = search::section_from(args.iter().cloned());
-    let weather = args.iter().any(|arg| arg == navigation::WEATHER_ARG);
-    if weather {
-        app.state::<navigation::Navigation>().request_weather();
-    }
     let linked = mascot_gallery::linked_from(args.iter().cloned());
     let shows_mascot = linked.is_some();
     if let Some(id) = linked {
@@ -482,17 +356,12 @@ fn handle_launch(app: &AppHandle, args: &[String]) {
     if let Some(section) = section {
         let _ = app.emit("show-section", section);
     }
-    if weather {
-        let _ = app.emit(navigation::EVENT, ());
-    }
 }
 
 fn main() {
     muelle_config::migrate_legacy_folder();
-    let background = env::args().any(|arg| arg == UPDATE_ARG);
     // The Start menu entry opens this app: it also brings back a dock the user quit.
-    if !background
-        && !dock_link::is_running()
+    if !dock_link::is_running()
         && let Err(error) = dock_exe().and_then(|dock| Command::new(dock).spawn())
     {
         eprintln!("muelle-settings: no se pudo abrir el dock: {error}");
@@ -500,9 +369,6 @@ fn main() {
     let result = tauri::Builder::default()
         // First, so a second launch exits before doing anything else.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            if args.iter().any(|arg| arg == UPDATE_ARG) {
-                return;
-            }
             let app = app.clone();
             defer_launch(move || {
                 let dispatch = app.clone();
@@ -512,33 +378,21 @@ fn main() {
                 }
             });
         }))
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(PendingUpdate::default())
-        .manage(navigation::Navigation::new(
-            env::args().any(|arg| arg == navigation::WEATHER_ARG),
-        ))
         .manage(mascot_maker::Making::default())
         .manage(mascot_gallery::Linked::default())
-        .manage(weather::LocationRequest::default())
-        .manage(weather_cities::CitySearch::default())
         .setup(move |app| {
             if let Some(id) = mascot_gallery::linked_from(env::args()) {
                 app.state::<mascot_gallery::Linked>().set(id);
             }
-            if background {
-                tauri::async_runtime::spawn(update_in_background(app.handle().clone()));
-            } else {
-                show_window(
-                    app.handle(),
-                    navigation::display_point(&env::args().collect::<Vec<_>>()),
-                );
-            }
+            show_window(
+                app.handle(),
+                navigation::display_point(&env::args().collect::<Vec<_>>()),
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_config,
             log_frontend_error,
-            navigation::settings_target,
             default_config,
             set_config,
             get_autostart,
@@ -563,17 +417,9 @@ fn main() {
             mascot_gallery::published_mascot,
             mascot_gallery::open_mascot_gallery,
             mascot_gallery::linked_mascot,
-            check_update,
-            install_update,
-            open_release_notes,
             open_repository,
             diagnostics::diagnostics,
             diagnostics::import_settings,
-            weather::locate_weather,
-            weather_cities::search_weather_cities,
-            weather::cancel_weather_location,
-            weather::open_weather_location_settings,
-            weather::open_weather_attribution,
             wallpaper_preview,
             wallpapers::wallpaper_selection,
             wallpapers::apply_wallpaper,
@@ -594,6 +440,7 @@ fn main() {
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+    use std::time::Duration;
     #[test]
     fn second_launch_dispatch_leaves_the_message_thread()
     -> Result<(), std::sync::mpsc::RecvTimeoutError> {

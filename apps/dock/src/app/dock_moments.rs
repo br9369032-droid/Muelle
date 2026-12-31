@@ -1,6 +1,5 @@
 //! What the menu bar tells and the Dock tells without it: the mascot's
-//! reactions to the network and to the AI plans' limits, and Claude Code's
-//! notices.
+//! reactions to the network, and Claude Code's notices.
 
 use std::time::{Duration, Instant};
 
@@ -18,14 +17,11 @@ use crate::{
     dock_notice::NoticePopup,
     dock_popup::Context,
     mascot::{Act, Place},
-    menubar::{OFFLINE_GRACE, island, notice::POLL_MS},
-    usage::{ActiveProviders, Snapshot},
+    menubar::{OFFLINE_GRACE, notice::POLL_MS},
 };
 
 #[derive(Default)]
 pub(super) struct State {
-    /// The last figures, to see which line the next ones cross.
-    usage: Option<Snapshot>,
     /// Only without the status card, which has its own.
     network: Option<NetworkWatch>,
     online: Option<bool>,
@@ -116,19 +112,6 @@ impl App {
         }
     }
 
-    /// The line an AI plan just crossed, unless the bar tells it.
-    pub(super) fn usage_moment(
-        &mut self,
-        usage: &Snapshot,
-        active: &ActiveProviders,
-    ) -> Option<Act> {
-        let before = self.dock_moments.usage.replace(usage.clone())?;
-        if self.config.menu_bar && self.config.ai_usage {
-            return None;
-        }
-        island::usage_moment(&before, usage, active).map(|(_, act)| act)
-    }
-
     /// The mascot acts on the Dock's rim over `widget`'s card, or along the
     /// whole Dock without it.
     pub(super) fn perform_over_card(&mut self, widget: DockWidget, act: Act) {
@@ -171,7 +154,7 @@ impl App {
                 unsafe {
                     let _ = KillTimer(Some(self.input), DOCK_NOTICE_TIMER);
                 }
-                self.queue_weather_graphics_trim();
+                self.queue_graphics_trim();
             }
             return;
         };
@@ -198,13 +181,11 @@ impl App {
         self.dock_moments.chime.shown(notice, audible);
     }
 
-    /// Over the usage card, or over the middle of the Dock while it is away.
+    /// Over the middle of the Dock.
     fn notice_context(&self) -> Option<Context> {
         let stage = self.stage.as_ref()?;
         Some(Context {
-            anchor: self
-                .main_card(DockWidget::Usage)
-                .map_or(stage.rest_zone, |card| card.key.placement.bounds),
+            anchor: stage.rest_zone,
             screen: stage.key.screen,
             edge: stage.frame.edge,
             scale: stage.scale,

@@ -8,8 +8,7 @@ use crate::{
     FolderSort, FolderView, GenieSpeed, ICON_SIZE_RANGE, ICON_TILE_SCALE_RANGE, IconPlate,
     IconTileStyle, IslandPosition, IslandStyle, MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE,
     MAX_QUOTE_CHARS, MAX_QUOTES, MascotCharacter, MascotDesign, MenuBarIcon, PinnedFolder,
-    PlayerStyle, QuoteChange, SearchConfig, StartIcon, UsageGauge, UsageGrouping, WeatherCity,
-    WeatherLocation, WeatherLocationMode, WeatherStyle, WeatherTemperatureUnit, WindowPreviews,
+    PlayerStyle, QuoteChange, SearchConfig, StartIcon, WindowPreviews,
 };
 
 pub const CURRENT_VERSION: u32 = 1;
@@ -146,16 +145,8 @@ pub struct Config {
     /// shows unless the window in front reaches under it. Settings offers it
     /// and `menu_bar_auto_hide` as one choice; auto-hide wins if both are on.
     pub menu_bar_smart_hide: bool,
-    /// The sky and the temperature among the menu bar's status items, apart
-    /// from the Dock's card (`weather`), with the same place and unit.
-    pub menu_bar_weather: bool,
-    /// Show supported AI providers' plan usage in the menu bar.
-    pub ai_usage: bool,
-    /// Keep showing AI usage indicators when a supported app continues running
-    /// in the background without a visible window (issue #473). Off by default.
-    pub ai_usage_background: bool,
-    /// Show what is playing (title, controls) in the menu bar. With this and
-    /// `ai_usage` off there is no island at all (issue #28).
+    /// Show what is playing (title, controls) in the menu bar. With this off
+    /// there is no island at all (issue #28).
     pub menu_bar_music: bool,
     /// Animated audio equalizer bars next to the track title in the menu bar island.
     /// On by default; can be disabled in settings.
@@ -167,9 +158,9 @@ pub struct Config {
     /// Optional override folder for the local music library. `None` scans the
     /// user's Windows Music library (`FOLDERID_Music`).
     pub menu_bar_music_folder: Option<String>,
-    /// Visual style and placement of the music and AI usage island in the menu bar.
+    /// Visual style and placement of the music island in the menu bar.
     pub menu_bar_island_style: IslandStyle,
-    /// Expand the music or AI usage island automatically on pointer hover.
+    /// Expand the music island automatically on pointer hover.
     pub menu_bar_island_hover_expand: bool,
     /// A bell at the right end of the menu bar that opens the Windows
     /// notification center and shows an unread indicator dot (issues #55, #322).
@@ -205,25 +196,10 @@ pub struct Config {
     /// An always visible bar takes the colour of the maximized window under
     /// it, keeping the blur. Off by default.
     pub menu_bar_window_tint: bool,
-    /// The island with music and AI usage in the menu bar. On by default.
+    /// The island with music in the menu bar. On by default.
     pub menu_bar_island: bool,
     /// Where the island sits along the bar.
     pub menu_bar_island_position: IslandPosition,
-    /// AI usage in capsules of its own, apart from the island. Off by default.
-    pub menu_bar_usage_separate: bool,
-    pub menu_bar_usage_position: IslandPosition,
-    pub menu_bar_usage_grouping: UsageGrouping,
-    pub menu_bar_usage_gauge: UsageGauge,
-    /// Whether the two spaces below replace the automatic AI usage layout.
-    pub menu_bar_usage_manual_spacing: bool,
-    /// Space between one AI and the next, in logical pixels.
-    pub menu_bar_usage_spacing: u8,
-    /// Space between a plan's percentage and its ring or logo.
-    pub menu_bar_usage_inner_spacing: u8,
-    /// The weekly limit beside each AI's current one in the menu bar.
-    pub menu_bar_usage_weekly: bool,
-    /// Percentages beside each AI in the menu bar; without them, only logos.
-    pub menu_bar_usage_percent: bool,
     pub menu_bar_player_style: PlayerStyle,
     /// Size of the icons and percentages on the right of the menu bar: the
     /// icon font size in logical pixels.
@@ -247,7 +223,7 @@ pub struct Config {
     /// The grown notch takes the colour of what is playing, as a solid shape,
     /// instead of the theme's material.
     pub menu_bar_island_cover_tint: bool,
-    /// Media and AI usage popups use the same deep dark surface and light ink
+    /// Media popups use the same deep dark surface and light ink
     /// as the island itself, regardless of the active Muelle theme.
     pub menu_bar_island_dark_popups: bool,
     /// Claude Code notices (finished, permission request) in the menu bar;
@@ -261,25 +237,13 @@ pub struct Config {
     pub menu_bar_shelf: bool,
     /// Opt-in peripheral monitoring. Off means no accessory reader or queries.
     pub accessory_battery: bool,
-    /// Weather card; enabled by default.
-    pub weather: bool,
-    /// A shorter weather card along the bottom: the degrees and the sky,
-    /// without the place and the conditions (issue #198). A side Dock always
-    /// draws it compact.
-    pub weather_compact: bool,
-    /// What the weather card is drawn on (issue #201): its blue sky, or the
-    /// Dock's own glass, as the clock card.
-    pub weather_style: WeatherStyle,
-    /// The time and date in the Dock, beside the weather (issue #159). Off
+    /// The time and date in the Dock (issue #159). Off
     /// by default: the menu bar already shows them.
     pub dock_clock: bool,
     /// A Now Playing media card at the Dock's end (issue #314). Off by
     /// default; automatically hides when nothing is playing unless local music
     /// is always visible.
     pub dock_music: bool,
-    /// The AI plans' usage at the Dock's end (issue #314), apart from the menu
-    /// bar's (`ai_usage`). Off by default; it shows while an AI is running.
-    pub dock_usage: bool,
     /// System status icons (network, volume, control center, hidden tray icons,
     /// keyboard language, battery, privacy) grouped as a compact Control Center
     /// card in the Dock (issue #314). Off by default.
@@ -305,15 +269,6 @@ pub struct Config {
     /// because they are 64-bit numbers that JavaScript would round. Empty:
     /// Windows' own order. See `Config::tray_order`.
     pub menu_bar_tray_order: Vec<String>,
-    /// Display preference only: provider data and caches always remain Celsius.
-    pub weather_temperature_unit: WeatherTemperatureUnit,
-    /// A coarse Windows fix obtained by Settings with foreground consent.
-    pub weather_location: Option<WeatherLocation>,
-    /// City resolved from the automatic fix, never the manual city preference.
-    pub weather_auto_city: Option<WeatherCity>,
-    pub weather_location_mode: WeatherLocationMode,
-    /// An explicit city never replaces the cached Windows location.
-    pub weather_city: Option<WeatherCity>,
     /// The dot under apps that have windows open.
     pub show_indicators: bool,
     /// The section of recently used apps that are not pinned.
@@ -330,8 +285,7 @@ pub struct Config {
     /// The day, the date and the time on the desktop.
     pub desktop_date: crate::DesktopDate,
     pub desktop_date_place: crate::DesktopDatePlace,
-    /// The mascot comes out for moments worth it (an AI plan resetting or
-    /// running out, the charger, energy saver).
+    /// The mascot comes out for moments worth it (the charger, energy saver).
     pub mascot: bool,
     /// Which one: Claude's crab by default, the cat, the fox, the capybara,
     /// the mochi or the girl.
@@ -350,12 +304,6 @@ pub struct Config {
     /// The mascot also suggests a break after 90 minutes of work without a
     /// pause. Off by default: a reminder is only welcome when asked for.
     pub mascot_break_reminder: bool,
-    /// Settings asks GitHub Releases for a newer version when it opens. The
-    /// only network access in Muelle, so it can be turned off.
-    pub check_updates: bool,
-    /// With `check_updates`: once a day, while the user is away from the
-    /// computer, new versions are downloaded and installed without asking.
-    pub auto_update: bool,
     pub language: Language,
     /// The look of the dock, the menu bar and their menus and panels.
     /// `Auto` (the default) follows Windows' light or dark mode.
@@ -378,11 +326,10 @@ pub struct Config {
 }
 
 impl Config {
-    /// Whether Claude Code's notices have somewhere to show: the menu bar, or
-    /// the Dock's AI usage card without one.
+    /// Whether Claude Code's notices have somewhere to show: the menu bar.
     #[must_use]
     pub fn claude_notices(&self) -> bool {
-        self.menu_bar_island_ai_notices && (self.menu_bar || self.dock_usage)
+        self.menu_bar_island_ai_notices && self.menu_bar
     }
 
     #[must_use]
@@ -405,7 +352,7 @@ impl Config {
     }
 
     /// Same as [`Self::dock_widgets`], without the cards that have nothing to
-    /// show now: they reserve no Dock space (no music, no AI running).
+    /// show now: they reserve no Dock space (no music playing).
     #[must_use]
     pub fn dock_widgets_showing(
         &self,
@@ -424,10 +371,8 @@ impl Config {
         }
         order.retain(|&widget| {
             let on = match widget {
-                DockWidget::Weather => self.weather,
                 DockWidget::Clock => self.dock_clock,
                 DockWidget::Media => self.dock_music,
-                DockWidget::Usage => self.dock_usage,
                 DockWidget::Monitor => self.dock_system_monitor,
                 DockWidget::Shelf => self.dock_shelf,
                 DockWidget::Quote => self.dock_quote && !self.quotes.is_empty(),
@@ -439,44 +384,6 @@ impl Config {
         });
         order
     }
-    /// Whether anything shows the weather: the Dock's card or the menu bar.
-    pub fn shows_weather(&self) -> bool {
-        self.weather || self.shows_bar_weather()
-    }
-
-    pub fn shows_bar_weather(&self) -> bool {
-        self.menu_bar && self.menu_bar_weather
-    }
-
-    pub fn display_weather_city(&self) -> Option<&WeatherCity> {
-        match self.weather_location_mode {
-            WeatherLocationMode::City => self.weather_city.as_ref(),
-            WeatherLocationMode::Auto => self.weather_auto_city.as_ref().filter(|city| {
-                self.weather_location.is_some_and(|loc| {
-                    loc.latitude_e2 == city.latitude_e2 && loc.longitude_e2 == city.longitude_e2
-                })
-            }),
-        }
-    }
-
-    pub fn selected_weather_city(&self) -> Option<&WeatherCity> {
-        (self.weather_location_mode == WeatherLocationMode::City)
-            .then_some(self.weather_city.as_ref())
-            .flatten()
-    }
-
-    pub fn weather_coordinates(&self) -> Option<(i32, i32)> {
-        match self.weather_location_mode {
-            WeatherLocationMode::Auto => self
-                .weather_location
-                .map(|loc| (loc.latitude_e2, loc.longitude_e2)),
-            WeatherLocationMode::City => self
-                .weather_city
-                .as_ref()
-                .map(|city| (city.latitude_e2, city.longitude_e2)),
-        }
-    }
-
     /// The tile the user chose for the Dock item `id`, if any.
     pub fn icon_plate(&self, id: &str) -> Option<IconPlate> {
         self.icon_tile_colors
@@ -610,14 +517,6 @@ impl Config {
             crate::mascot_design::sanitize_list(self.mascot_designs, self.mascot_design.as_ref());
         self.desktop_date = self.desktop_date.sanitized();
         self.desktop_date_place = self.desktop_date_place.sanitized();
-        self.weather_location = self.weather_location.filter(|location| location.valid());
-        self.weather_city = self.weather_city.filter(WeatherCity::valid);
-        self.weather_auto_city = self.weather_auto_city.filter(|city| {
-            city.valid()
-                && self.weather_location.is_some_and(|loc| {
-                    loc.latitude_e2 == city.latitude_e2 && loc.longitude_e2 == city.longitude_e2
-                })
-        });
         self
     }
 
@@ -738,9 +637,6 @@ impl Default for Config {
             menu_bar: true,
             menu_bar_auto_hide: false,
             menu_bar_smart_hide: false,
-            menu_bar_weather: false,
-            ai_usage: true,
-            ai_usage_background: false,
             menu_bar_music: true,
             menu_bar_music_visualizer: true,
             menu_bar_local_music: true,
@@ -754,15 +650,6 @@ impl Default for Config {
             menu_bar_window_tint: false,
             menu_bar_island: true,
             menu_bar_island_position: IslandPosition::Auto,
-            menu_bar_usage_separate: false,
-            menu_bar_usage_position: IslandPosition::Auto,
-            menu_bar_usage_grouping: UsageGrouping::Together,
-            menu_bar_usage_gauge: UsageGauge::Classic,
-            menu_bar_usage_manual_spacing: false,
-            menu_bar_usage_spacing: 16,
-            menu_bar_usage_inner_spacing: 6,
-            menu_bar_usage_weekly: false,
-            menu_bar_usage_percent: true,
             menu_bar_player_style: PlayerStyle::Classic,
             menu_bar_icon_size: 15,
             menu_bar_icon_spacing: 16,
@@ -785,12 +672,8 @@ impl Default for Config {
             menu_bar_icon: MenuBarIcon::Windows,
             menu_bar_icon_file: None,
             accessory_battery: false,
-            weather: true,
-            weather_compact: false,
-            weather_style: WeatherStyle::Sky,
             dock_clock: false,
             dock_music: false,
-            dock_usage: false,
             dock_system_monitor: false,
             dock_shelf: false,
             dock_quote: false,
@@ -798,11 +681,6 @@ impl Default for Config {
             dock_status: false,
             dock_widget_order: DockWidget::ALL.to_vec(),
             menu_bar_tray_order: Vec::new(),
-            weather_temperature_unit: WeatherTemperatureUnit::Celsius,
-            weather_location: None,
-            weather_auto_city: None,
-            weather_location_mode: WeatherLocationMode::Auto,
-            weather_city: None,
             show_indicators: true,
             show_recents: true,
             separate_pinned: true,
@@ -817,8 +695,6 @@ impl Default for Config {
             mascot_designs: Vec::new(),
             mascot_always_visible: true,
             mascot_break_reminder: false,
-            check_updates: true,
-            auto_update: true,
             language: Language::Auto,
             appearance: Appearance::Auto,
             menu_bar_appearance: None,

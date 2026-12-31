@@ -2,7 +2,7 @@
 //! bubbles) on it.
 
 use anyhow::Result;
-use muelle_config::{IslandPosition, IslandStyle, MenuBarIcon, PlayerStyle, UsageGauge};
+use muelle_config::{IslandPosition, IslandStyle, MenuBarIcon, PlayerStyle};
 use muelle_shell::{accessories::Kind as AccessoryKind, status::Network, system};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,21 +25,20 @@ use crate::{
 
 use super::{
     Action, CIRCLE_GAP, CIRCLE_LINE, HEIGHT, HIT_SLOP, ICON_DIP, ICON_MARGIN, ICON_PRESSED_INSET,
-    ISLAND_EXPANDED_WIDTH, ITEM_GAP, Island, IslandAction, IslandHit, Look, MONITOR_COLUMN_GAP,
+    ITEM_GAP, Island, IslandAction, IslandHit, Look, MONITOR_COLUMN_GAP,
     MONITOR_FONT, MONITOR_TUCK, MenuBar, PANEL_GAP, PANEL_RADIUS, PANEL_SHADOW_MARGIN,
     PLAYER_CARD_WIDTH, SIDE_MARGIN, SQUARES_GAP, Span, animate_scale,
     controls::volume_popover_layout,
     glyph, icon_side, icon_time,
     island::{
         IslandGeometry, bubble_panel_span, bubble_surface, bubble_trigger_layout,
-        draw_bubble_player, draw_bubble_usage, draw_compact_player, draw_compact_usage,
-        island_providers, island_surface, move_triggers, panel_span, popup_surface,
-        prepare_bubble_music, prepare_notch_music_width, track_title, trigger_layout_sized,
+        draw_bubble_player, draw_compact_player, island_surface, move_trigger, panel_span,
+        popup_surface, prepare_bubble_music, prepare_notch_music_width, track_title,
+        trigger_layout_sized,
     },
     merged::{MergedClip, Reveal, content_span, merged_span, merged_surface, tint_of, tint_panel},
     paint::{add_rounded_box, add_visual, retained_rounded_box, rgba},
     pressed_fill,
-    usage_capsules::{draw_groups, draw_ring_usage, groups_width, resize_usage, usage_groups},
     volume_mixer,
     window::{HitZones, set_hit_zones},
 };
@@ -466,30 +465,12 @@ impl MenuBar {
         if status.buttons.widgets {
             items.push((symbol(&[(glyph::WIDGETS, 1.0)])?, Action::Widgets));
         }
-        // The sky in color, then the degrees, as one control.
-        let mut weather_label = None;
-        if let Some(weather) = &look.weather {
-            let side = (22.0 * size).round();
-            weather_label = Some((
-                items.len(),
-                gfx.text_brush(&weather.degrees, size, false, ink)?,
-            ));
-            items.push((
-                LabelBrush {
-                    brush: gfx.weather_icon(weather.glyph, side / 40.0)?,
-                    width: side,
-                    height: side,
-                },
-                Action::Weather,
-            ));
-        }
         let mut speaker = None;
         for (index, (item, action)) in items.iter().enumerate() {
             let zone_right = right;
             if let Some((_, label)) = battery_label
                 .iter()
                 .chain(accessory_labels.iter())
-                .chain(weather_label.iter())
                 .find(|(item_index, _)| *item_index == index)
             {
                 right -= label.width;
@@ -528,13 +509,11 @@ impl MenuBar {
         self.app_volume_controls.clear();
         self.app_tip_zones.clear();
         self.progress_controls = None;
-        self.usage_viewport = None;
         self.library_viewport = None;
         self.library_list_hit = None;
         self.library_search_hit = None;
         self.panel_visual = None;
         self.triggers_span = Span::default();
-        self.usage_span = Span::default();
         // Where an open grown notch stands, to move on from there.
         self.previous_reveal = self.merged_clip.take().map(|clip| clip.open);
         self.panel_span = Span::default();
@@ -554,7 +533,7 @@ impl MenuBar {
         // The free stretches either side of the island, or the whole middle
         // without one: the widest, kept clear of the items, is the mascot's.
         let clear = px(16.0);
-        let mut taken = [self.triggers_span, self.usage_span, self.shelf_span];
+        let mut taken = [self.triggers_span, self.shelf_span];
         taken.sort_by(|a, b| a.left.total_cmp(&b.left));
         let mut gaps = Vec::with_capacity(4);
         let mut from = left_end;
@@ -803,7 +782,6 @@ impl MenuBar {
                 bar_top: screen.top,
                 bar_bottom: screen.top + height as i32,
                 triggers: span(self.triggers_span.left, self.triggers_span.right),
-                usage: span(self.usage_span.left, self.usage_span.right),
                 panel: span(self.panel_span.left, self.panel_span.right),
                 panel_bottom: screen.top + clickable_height as i32,
                 speaker: span(speaker_left, speaker_right),
@@ -885,21 +863,17 @@ impl MenuBar {
             self.popup_cover = None;
             (None, None)
         };
-        let separate = look.widgets.usage_separate && look.active_providers.any();
         let room = Span {
             left: left_end + px(8.0),
             right: right_start,
         };
         if look.widgets.island {
-            self.draw_triggers(gfx, look, layers, width, bar_height, room, separate, cover)?;
-        }
-        if separate {
-            self.draw_separate_usage(gfx, look, layers, width, bar_height, room)?;
+            self.draw_triggers(gfx, look, layers, width, bar_height, room, cover)?;
         }
         Ok(())
     }
 
-    /// The island itself: music, and AI usage unless it is `separate`.
+    /// The island itself: the music trigger and, while open, its popup.
     #[expect(
         clippy::too_many_arguments,
         reason = "The island is laid out between the measured bar items"
@@ -912,17 +886,11 @@ impl MenuBar {
         width: f32,
         bar_height: f32,
         room: Span,
-        separate: bool,
         cover: Option<CompositionSurfaceBrush>,
     ) -> Result<()> {
         let px = |logical: f32| (logical * look.scale).round();
         let style = look.widgets.island_style;
         let popup_cover = self.popup_cover.as_ref().map(|(_, brush)| brush.clone());
-        let count = if separate {
-            0
-        } else {
-            look.active_providers.count()
-        };
         let prepared_music = if style == IslandStyle::Bubble
             && let Some(track) = &look.track
         {
@@ -930,16 +898,15 @@ impl MenuBar {
         } else {
             None
         };
-        let has_usage = count > 0;
         let notch_music_width = if style == IslandStyle::Notch
             && let Some(track) = &look.track
         {
-            Some(prepare_notch_music_width(gfx, look, track, has_usage)?)
+            Some(prepare_notch_music_width(gfx, look, track)?)
         } else {
             None
         };
         let position = look.widgets.island_position;
-        let triggers = match style {
+        let trigger = match style {
             IslandStyle::Notch => trigger_layout_sized(
                 Span {
                     left: room.left,
@@ -954,94 +921,43 @@ impl MenuBar {
                 },
                 look.scale,
                 notch_music_width,
-                count,
             ),
             IslandStyle::Bubble => bubble_trigger_layout(
                 room,
                 look.scale,
                 prepared_music.as_ref().map(|music| music.width),
-                count,
             ),
         };
-        // Spacing set by hand sizes the usage by what it shows.
-        let groups = match look.widgets.usage_spacing {
-            Some((_, inner)) if count > 0 => Some(usage_groups(
-                gfx,
-                look,
-                &island_providers(look),
-                style == IslandStyle::Notch,
-                px(f32::from(inner)),
-            )?),
-            _ => None,
-        };
-        let between = px(look
-            .widgets
-            .usage_spacing
-            .map_or(0.0, |(between, _)| between.into()));
-        let triggers = match &groups {
-            Some(groups) => {
-                let pad = if style == IslandStyle::Notch {
-                    18.0
-                } else {
-                    10.0
-                };
-                let wide = groups_width(groups, between) + 2.0 * px(pad);
-                let (end, middle) = match (style, position) {
-                    (IslandStyle::Notch, IslandPosition::Left) => (room.right - px(8.0), 0.0),
-                    (IslandStyle::Notch, IslandPosition::Right) => (room.right - px(8.0), width),
-                    (IslandStyle::Notch, _) => (room.right - px(8.0), width / 2.0),
-                    // As far right as it fits, by the status icons.
-                    (IslandStyle::Bubble, _) => (room.right, f32::MAX),
-                };
-                move_triggers(
-                    resize_usage(triggers, wide, (end - room.left).max(0.0)),
-                    room.left,
-                    end,
-                    middle,
-                )
-            }
-            None => triggers,
-        };
         // The bubble is laid out against the status icons; move it from there.
-        let triggers = match (style, position) {
+        let trigger = match (style, position) {
             (IslandStyle::Bubble, IslandPosition::Left) => {
-                move_triggers(triggers, room.left, room.right, 0.0)
+                move_trigger(trigger, room.left, room.right, 0.0)
             }
             (IslandStyle::Bubble, IslandPosition::Center) => {
-                move_triggers(triggers, room.left, room.right, width / 2.0)
+                move_trigger(trigger, room.left, room.right, width / 2.0)
             }
-            _ => triggers,
+            _ => trigger,
         };
-        let [(_, music), (_, usage)] = triggers;
-        let (Some(first), Some(last)) = (music.or(usage), usage.or(music)) else {
+        let Some(music) = trigger else {
             return Ok(());
         };
-        self.triggers_span = Span {
-            left: first.left,
-            right: last.right,
-        };
+        self.triggers_span = music;
         let geometry = IslandGeometry::new(self.triggers_span, 0.0, look);
-        let (compact, compact_height, divider_inset) = match style {
+        let (compact, compact_height) = match style {
             IslandStyle::Notch => (
                 island_surface(gfx, look, layers, geometry, bar_height)?,
                 bar_height,
-                px(7.0),
             ),
             IslandStyle::Bubble => {
-                let (surface, pill_height) =
-                    bubble_surface(gfx, look, layers, geometry, bar_height)?;
-                (surface, pill_height, px(5.0))
+                bubble_surface(gfx, look, layers, geometry, bar_height)?
             }
         };
         // An open popup the notch grows into: the row of figures goes in a
         // layer of its own, above the grown shape.
         let merged = look.widgets.island_merged
             && style == IslandStyle::Notch
-            && match look.panel {
-                Some(Island::Music) => music.is_some() && look.track.is_some(),
-                Some(Island::Usage) => usage.is_some(),
-                _ => false,
-            };
+            && look.panel == Some(Island::Music)
+            && look.track.is_some();
         let noticing = look.panel == Some(Island::Notice);
         let merged = merged || noticing;
         let row = if merged {
@@ -1057,127 +973,60 @@ impl MenuBar {
         };
         let row_left = self.triggers_span.left;
         self.closed_island = self.triggers_span;
-        let divider = music
-            .zip(usage)
-            .map(|(music, usage)| ((music.right + usage.left) / 2.0).round());
         let c = &gfx.compositor;
-        if let Some(x) = divider {
-            add_visual(
-                c,
-                &compact,
-                &c.CreateColorBrushWithColor(geometry.border())?.cast()?,
-                x - row_left,
-                divider_inset,
-                px(1.0).max(1.0),
-                (compact_height - 2.0 * divider_inset).max(1.0),
-            )?;
-        }
-        let providers = island_providers(look);
         let row_span = self.triggers_span;
         let closed = Reveal {
             left: row_span.left,
             width: row_span.width(),
             height: bar_height,
         };
-        for (kind, span) in triggers {
-            let Some(span) = span else {
-                continue;
-            };
-            let geometry = IslandGeometry::new(span, 0.0, look);
-            let segment = c.CreateContainerVisual()?;
-            segment.SetSize(Vector2::new(geometry.width, compact_height))?;
-            segment.SetOffset(Vector3::new(span.left - row_left, 0.0, 0.0))?;
-            let content = segment.Children()?;
-            compact.InsertAtTop(&segment)?;
-            match kind {
-                Island::Music => {
-                    if let Some(track) = &look.track {
-                        match style {
-                            IslandStyle::Notch => {
-                                self.music_bars = draw_compact_player(
-                                    gfx,
-                                    &content,
-                                    geometry,
-                                    compact_height,
-                                    track,
-                                    cover.as_ref(),
-                                    look,
-                                )?;
-                            }
-                            IslandStyle::Bubble => {
-                                if let Some(prepared) = &prepared_music {
-                                    self.music_bars = draw_bubble_player(
-                                        gfx,
-                                        &content,
-                                        geometry,
-                                        compact_height,
-                                        track,
-                                        prepared,
-                                        cover.as_ref(),
-                                    )?;
-                                }
-                            }
-                        }
-                    }
+        let geometry = IslandGeometry::new(music, 0.0, look);
+        let segment = c.CreateContainerVisual()?;
+        segment.SetSize(Vector2::new(geometry.width, compact_height))?;
+        segment.SetOffset(Vector3::new(music.left - row_left, 0.0, 0.0))?;
+        let content = segment.Children()?;
+        compact.InsertAtTop(&segment)?;
+        if let Some(track) = &look.track {
+            match style {
+                IslandStyle::Notch => {
+                    self.music_bars = draw_compact_player(
+                        gfx,
+                        &content,
+                        geometry,
+                        compact_height,
+                        track,
+                        cover.as_ref(),
+                        look,
+                    )?;
                 }
-                Island::Volume | Island::Notice | Island::Shelf => {}
-                Island::Usage => {
-                    let anchors = match style {
-                        _ if groups.is_some() => draw_groups(
-                            gfx,
-                            &content,
-                            geometry.width,
-                            compact_height,
-                            groups.as_deref().unwrap_or_default(),
-                            between,
-                        )?,
-                        _ if look.widgets.usage_gauge == UsageGauge::Ring => draw_ring_usage(
+                IslandStyle::Bubble => {
+                    if let Some(prepared) = &prepared_music {
+                        self.music_bars = draw_bubble_player(
                             gfx,
                             &content,
                             geometry,
                             compact_height,
-                            &providers,
-                            look.widgets.usage_percent,
-                        )?,
-                        IslandStyle::Notch => {
-                            draw_compact_usage(gfx, &content, geometry, compact_height, &providers)?
-                        }
-                        IslandStyle::Bubble => {
-                            draw_bubble_usage(gfx, &content, geometry, compact_height, &providers)?
-                        }
-                    };
-                    self.usage_anchors = anchors
-                        .into_iter()
-                        .map(|(provider, x)| (provider, look.screen.left + (span.left + x) as i32))
-                        .collect();
+                            track,
+                            prepared,
+                            cover.as_ref(),
+                        )?;
+                    }
                 }
             }
-            let (left, right) = match kind {
-                Island::Music => (span.left, divider.unwrap_or(span.right)),
-                Island::Usage => (divider.unwrap_or(span.left), span.right),
-                Island::Volume | Island::Notice | Island::Shelf => (span.left, span.right),
-            };
-            self.island_hits.push(IslandHit {
-                bounds: (left, 0.0, right, bar_height),
-                action: IslandAction::Toggle(kind),
-            });
-            if look.panel != Some(kind) {
-                continue;
-            }
-            let card = kind == Island::Music && look.widgets.player_style == PlayerStyle::Card;
-            let desired = px(match kind {
-                Island::Music if card => PLAYER_CARD_WIDTH,
-                Island::Music => 360.0,
-                Island::Usage | Island::Volume | Island::Notice | Island::Shelf => {
-                    ISLAND_EXPANDED_WIDTH
-                }
-            });
+        }
+        self.island_hits.push(IslandHit {
+            bounds: (music.left, 0.0, music.right, bar_height),
+            action: IslandAction::Toggle(Island::Music),
+        });
+        if look.panel == Some(Island::Music) {
+            let card = look.widgets.player_style == PlayerStyle::Card;
+            let desired = px(if card { PLAYER_CARD_WIDTH } else { 360.0 });
             if merged {
                 let height = px(look.panel_height());
                 let notch_span = merged_span(row_span, desired, width, look.scale);
                 let inner = content_span(notch_span, look.scale);
                 let (notch_span, inner, volume_span) =
-                    if kind == Island::Music && !card && look.status.volume.is_some() {
+                    if !card && look.status.volume.is_some() {
                         let (music_inner, volume) = volume_popover_layout(inner, width, look.scale);
                         if music_inner == inner {
                             (notch_span, inner, Some(volume))
@@ -1197,7 +1046,9 @@ impl MenuBar {
                 let panel_layers = panel_group.Children()?;
                 let popup_light = look.island_popup_light();
                 let theme = look.island_popup_theme();
-                let tint = (look.widgets.island_cover_tint && kind == Island::Music)
+                let tint = look
+                    .widgets
+                    .island_cover_tint
                     .then(|| track_cover_tint(look.track.as_ref(), popup_light));
                 let (content, group, clip) = merged_surface(
                     gfx,
@@ -1207,214 +1058,196 @@ impl MenuBar {
                     self.panel_span,
                     bar_height,
                     height,
-                    // Only the player takes the cover's colour; the AI usage keeps
-                    // the chosen theme.
                     tint,
                 )?;
                 let geometry = IslandGeometry::for_island_popup(inner, bar_height, look);
-                match kind {
-                    Island::Music => {
-                        if let Some(track) = &look.track {
-                            let cover = self.popup_cover.as_ref().map(|(_, brush)| brush.clone());
-                            if card {
-                                self.draw_player_card(
-                                    gfx,
-                                    &content,
-                                    geometry,
-                                    height,
-                                    look,
-                                    track,
-                                    cover.as_ref(),
-                                )?;
-                            } else {
-                                self.draw_player(
-                                    gfx,
-                                    &content,
-                                    geometry,
-                                    height,
-                                    look,
-                                    track,
-                                    cover.as_ref(),
-                                )?;
-                            }
-                        }
-                        if let Some(span) = volume_span {
-                            let volume_logical_h = 180.0 - PANEL_GAP;
-                            let volume_height = px(volume_logical_h).min(height);
-                            let volume_geometry = IslandGeometry::for_island_popup(
-                                span,
-                                bar_height + px(PANEL_GAP),
-                                look,
-                            );
-                            let volume_group = c.CreateContainerVisual()?;
-                            let volume_layers = volume_group.Children()?;
-                            let volume_content = popup_surface(
-                                gfx,
-                                theme,
-                                &volume_layers,
-                                volume_geometry,
-                                volume_height,
-                                span.width() / 2.0,
-                            )?;
-                            if let Some(tint) = tint {
-                                tint_panel(
-                                    gfx,
-                                    look,
-                                    volume_geometry.light,
-                                    &volume_content,
-                                    Vector2::new(volume_geometry.width, volume_height),
-                                    span.width() / 2.0,
-                                    tint,
-                                )?;
-                            }
-                            self.draw_volume_capsule(
-                                gfx,
-                                &volume_content,
-                                volume_geometry,
-                                volume_logical_h,
-                            )?;
-                            panel_layers.InsertAtTop(&volume_group)?;
-                            if system::animations_enabled()
-                                && self.look.as_ref().and_then(|prev| prev.panel) != look.panel
-                            {
-                                let side = if span.left >= inner.right {
-                                    volume_mixer::MixerSide::Right
-                                } else {
-                                    volume_mixer::MixerSide::Left
-                                };
-                                let _ = volume_mixer::animate_detached_tab_appear(
-                                    gfx,
-                                    &volume_group,
-                                    side,
-                                    px(6.0),
-                                );
-                            }
-                            // Keep the small bridge between the notch wall and the volume
-                            // capsule interactive so moving toward it does not dismiss it.
-                            self.panel_span.left = self.panel_span.left.min(span.left);
-                            self.panel_span.right = self.panel_span.right.max(span.right);
-                        }
+                if let Some(track) = &look.track {
+                    let cover = self.popup_cover.as_ref().map(|(_, brush)| brush.clone());
+                    if card {
+                        self.draw_player_card(
+                            gfx,
+                            &content,
+                            geometry,
+                            height,
+                            look,
+                            track,
+                            cover.as_ref(),
+                        )?;
+                    } else {
+                        self.draw_player(
+                            gfx,
+                            &content,
+                            geometry,
+                            height,
+                            look,
+                            track,
+                            cover.as_ref(),
+                        )?;
                     }
-                    Island::Usage => {
-                        self.draw_usage_panel(gfx, &content, geometry, height, look, &providers)?
+                }
+                if let Some(span) = volume_span {
+                    let volume_logical_h = 180.0 - PANEL_GAP;
+                    let volume_height = px(volume_logical_h).min(height);
+                    let volume_geometry = IslandGeometry::for_island_popup(
+                        span,
+                        bar_height + px(PANEL_GAP),
+                        look,
+                    );
+                    let volume_group = c.CreateContainerVisual()?;
+                    let volume_layers = volume_group.Children()?;
+                    let volume_content = popup_surface(
+                        gfx,
+                        theme,
+                        &volume_layers,
+                        volume_geometry,
+                        volume_height,
+                        span.width() / 2.0,
+                    )?;
+                    if let Some(tint) = tint {
+                        tint_panel(
+                            gfx,
+                            look,
+                            volume_geometry.light,
+                            &volume_content,
+                            Vector2::new(volume_geometry.width, volume_height),
+                            span.width() / 2.0,
+                            tint,
+                        )?;
                     }
-                    Island::Volume | Island::Notice | Island::Shelf => {}
+                    self.draw_volume_capsule(
+                        gfx,
+                        &volume_content,
+                        volume_geometry,
+                        volume_logical_h,
+                    )?;
+                    panel_layers.InsertAtTop(&volume_group)?;
+                    if system::animations_enabled()
+                        && self.look.as_ref().and_then(|prev| prev.panel) != look.panel
+                    {
+                        let side = if span.left >= inner.right {
+                            volume_mixer::MixerSide::Right
+                        } else {
+                            volume_mixer::MixerSide::Left
+                        };
+                        let _ = volume_mixer::animate_detached_tab_appear(
+                            gfx,
+                            &volume_group,
+                            side,
+                            px(6.0),
+                        );
+                    }
+                    // Keep the small bridge between the notch wall and the volume
+                    // capsule interactive so moving toward it does not dismiss it.
+                    self.panel_span.left = self.panel_span.left.min(span.left);
+                    self.panel_span.right = self.panel_span.right.max(span.right);
                 }
                 layers.InsertAtTop(&panel_group)?;
                 self.animate_merged(gfx, look, &group, &clip, closed)?;
                 self.merged_clip = Some(clip);
                 self.panel_visual = Some(panel_group);
-                continue;
-            }
-            self.panel_span = match style {
-                IslandStyle::Notch => panel_span(span, width, desired),
-                // Away from the status icons its panel opens under it.
-                IslandStyle::Bubble
-                    if matches!(
-                        look.widgets.island_position,
-                        IslandPosition::Left | IslandPosition::Center
-                    ) =>
-                {
-                    panel_span(self.triggers_span, width, desired)
-                }
-                IslandStyle::Bubble => bubble_panel_span(self.triggers_span, width, desired),
-            };
-            let volume_span = if kind == Island::Music && !card && look.status.volume.is_some() {
-                let (music, volume) = volume_popover_layout(self.panel_span, width, look.scale);
-                self.panel_span = music;
-                Some(volume)
             } else {
-                None
-            };
-            let geometry =
-                IslandGeometry::for_island_popup(self.panel_span, bar_height + px(PANEL_GAP), look);
-            let height = px(look.panel_height());
-            let theme = look.island_popup_theme();
-            let panel_group = c.CreateContainerVisual()?;
-            let panel_layers = panel_group.Children()?;
-            let content = popup_surface(
-                gfx,
-                theme,
-                &panel_layers,
-                geometry,
-                height,
-                px(if card { 22.0 } else { PANEL_RADIUS }),
-            )?;
-            if look.widgets.island_cover_tint && kind == Island::Music {
-                tint_panel(
+                self.panel_span = match style {
+                    IslandStyle::Notch => panel_span(music, width, desired),
+                    // Away from the status icons its panel opens under it.
+                    IslandStyle::Bubble
+                        if matches!(
+                            look.widgets.island_position,
+                            IslandPosition::Left | IslandPosition::Center
+                        ) =>
+                    {
+                        panel_span(self.triggers_span, width, desired)
+                    }
+                    IslandStyle::Bubble => bubble_panel_span(self.triggers_span, width, desired),
+                };
+                let volume_span = if !card && look.status.volume.is_some() {
+                    let (music, volume) = volume_popover_layout(self.panel_span, width, look.scale);
+                    self.panel_span = music;
+                    Some(volume)
+                } else {
+                    None
+                };
+                let geometry =
+                    IslandGeometry::for_island_popup(self.panel_span, bar_height + px(PANEL_GAP), look);
+                let height = px(look.panel_height());
+                let theme = look.island_popup_theme();
+                let panel_group = c.CreateContainerVisual()?;
+                let panel_layers = panel_group.Children()?;
+                let content = popup_surface(
                     gfx,
-                    look,
-                    geometry.light,
-                    &content,
-                    Vector2::new(geometry.width, height),
+                    theme,
+                    &panel_layers,
+                    geometry,
+                    height,
                     px(if card { 22.0 } else { PANEL_RADIUS }),
-                    track_cover_tint(look.track.as_ref(), geometry.light),
                 )?;
-            }
-            match kind {
-                Island::Music => {
-                    if let Some(track) = &look.track {
-                        if card {
-                            self.draw_player_card(
-                                gfx,
-                                &content,
-                                geometry,
-                                height,
-                                look,
-                                track,
-                                popup_cover.as_ref(),
-                            )?;
-                        } else {
-                            self.draw_player(
-                                gfx,
-                                &content,
-                                geometry,
-                                height,
-                                look,
-                                track,
-                                popup_cover.as_ref(),
-                            )?;
-                        }
-                    }
-                    if let Some(span) = volume_span {
-                        let volume_geometry =
-                            IslandGeometry::for_island_popup(span, geometry.top, look);
-                        let volume_height = px(180.0).min(height);
-                        let volume_content = popup_surface(
+                if look.widgets.island_cover_tint {
+                    tint_panel(
+                        gfx,
+                        look,
+                        geometry.light,
+                        &content,
+                        Vector2::new(geometry.width, height),
+                        px(if card { 22.0 } else { PANEL_RADIUS }),
+                        track_cover_tint(look.track.as_ref(), geometry.light),
+                    )?;
+                }
+                if let Some(track) = &look.track {
+                    if card {
+                        self.draw_player_card(
                             gfx,
-                            theme,
-                            &panel_layers,
-                            volume_geometry,
-                            volume_height,
-                            span.width() / 2.0,
+                            &content,
+                            geometry,
+                            height,
+                            look,
+                            track,
+                            popup_cover.as_ref(),
                         )?;
-                        self.draw_volume_capsule(gfx, &volume_content, volume_geometry, 180.0)?;
-                        // Keep the small bridge between surfaces interactive,
-                        // so moving towards the volume does not dismiss it.
-                        self.panel_span.left = self.panel_span.left.min(span.left);
-                        self.panel_span.right = self.panel_span.right.max(span.right);
+                    } else {
+                        self.draw_player(
+                            gfx,
+                            &content,
+                            geometry,
+                            height,
+                            look,
+                            track,
+                            popup_cover.as_ref(),
+                        )?;
                     }
                 }
-                Island::Usage => {
-                    self.draw_usage_panel(gfx, &content, geometry, height, look, &providers)?
+                if let Some(span) = volume_span {
+                    let volume_geometry =
+                        IslandGeometry::for_island_popup(span, geometry.top, look);
+                    let volume_height = px(180.0).min(height);
+                    let volume_content = popup_surface(
+                        gfx,
+                        theme,
+                        &panel_layers,
+                        volume_geometry,
+                        volume_height,
+                        span.width() / 2.0,
+                    )?;
+                    self.draw_volume_capsule(gfx, &volume_content, volume_geometry, 180.0)?;
+                    // Keep the small bridge between surfaces interactive,
+                    // so moving towards the volume does not dismiss it.
+                    self.panel_span.left = self.panel_span.left.min(span.left);
+                    self.panel_span.right = self.panel_span.right.max(span.right);
                 }
-                Island::Volume | Island::Notice | Island::Shelf => {}
+                layers.InsertAtTop(&panel_group)?;
+                let prev_panel = self.look.as_ref().and_then(|prev| prev.panel);
+                if prev_panel != look.panel && system::animations_enabled() {
+                    let anchor_x = (self.panel_span.left + self.panel_span.right) * 0.5;
+                    let _ = animate_island_enter(
+                        gfx,
+                        &panel_group,
+                        anchor_x,
+                        bar_height,
+                        px(12.0),
+                        prev_panel.is_some(),
+                        false,
+                    );
+                }
+                self.panel_visual = Some(panel_group);
             }
-            layers.InsertAtTop(&panel_group)?;
-            let prev_panel = self.look.as_ref().and_then(|prev| prev.panel);
-            if prev_panel != look.panel && system::animations_enabled() {
-                let anchor_x = (self.panel_span.left + self.panel_span.right) * 0.5;
-                let _ = animate_island_enter(
-                    gfx,
-                    &panel_group,
-                    anchor_x,
-                    bar_height,
-                    px(12.0),
-                    prev_panel.is_some(),
-                    false,
-                );
-            }
-            self.panel_visual = Some(panel_group);
         }
         if noticing {
             self.draw_notice(gfx, look, layers, width, bar_height, row_span)?;

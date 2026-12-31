@@ -150,11 +150,9 @@ pub enum GenieSpeed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DockWidget {
-    Weather,
     Clock,
     Media,
     Status,
-    Usage,
     Monitor,
     Shelf,
     Quote,
@@ -166,11 +164,9 @@ pub enum DockWidget {
 
 impl DockWidget {
     /// Every card, in the order they first appear.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 7] = [
         Self::Clock,
-        Self::Weather,
         Self::Media,
-        Self::Usage,
         Self::Monitor,
         Self::Shelf,
         Self::Quote,

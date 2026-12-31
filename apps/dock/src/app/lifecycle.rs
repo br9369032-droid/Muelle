@@ -1,8 +1,7 @@
-//! Startup, shutdown, taskbar takeover, updates and the message loop.
+//! Startup, shutdown, taskbar takeover and the message loop.
 
 use std::{
     collections::HashMap,
-    env,
     sync::atomic::Ordering,
     thread,
     time::{Duration, Instant},
@@ -42,7 +41,7 @@ use windows::{
                 EVENT_OBJECT_CLOAKED, EVENT_OBJECT_CREATE, EVENT_OBJECT_LOCATIONCHANGE,
                 EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
                 EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND,
-                FindWindowW, GetMessageW, IDC_ARROW, KillTimer, LoadCursorW, MSG, PM_REMOVE,
+                FindWindowW, GetMessageW, IDC_ARROW, LoadCursorW, MSG, PM_REMOVE,
                 PeekMessageW, PostMessageW, RegisterClassW, RegisterShellHookWindow,
                 RegisterWindowMessageW, SetTimer, TranslateMessage, WINDOW_EX_STYLE,
                 WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_CLOSE, WM_QUIT, WNDCLASSW,
@@ -62,11 +61,9 @@ use super::{
     MAIN_WINDOW, MAX_SNAPSHOTS, MENU_BAR_START, MINIMIZE_HOOK, MOVESIZE_HOOK, Outside,
     PINS_CHANGED, PreviewOrder, SHELL_HOOK, SHOW_HOOK, STRIP_HELD, STRIP_MAX_REPAIRS,
     SYNC_DELAY_MS, SYNC_TIMER, TASKBAR_CREATED, TASKBAR_DELAY_MS, TASKBAR_MAX_ATTEMPTS,
-    TASKBAR_PREFS_CHANGED, TASKBAR_TAKEN, TASKBAR_TIMER, UPDATE_AFTER_START, UPDATE_EVERY,
-    UPDATE_RETRY, UPDATE_TIMER, VISUAL_WINDOW_CLASS, WINDOW_CLASS,
+    TASKBAR_PREFS_CHANGED, TASKBAR_TAKEN, TASKBAR_TIMER, VISUAL_WINDOW_CLASS, WINDOW_CLASS,
     events::{on_win_event, wndproc},
     feedback::query_bin_in_background,
-    millis,
     preferences::{load_config, roster_from},
     with_app, with_app_then,
 };
@@ -357,8 +354,6 @@ pub fn run() -> Result<()> {
             switching: false,
             switch_started: Instant::now(),
             switch_ended: None,
-            launched: Instant::now(),
-            update_tried: None,
             follow: None,
             pointed: false,
             pending_drop: None,
@@ -397,10 +392,11 @@ pub fn run() -> Result<()> {
             win_key: None,
             mascot: None,
             companion: super::companion::State::default(),
-            weather: super::weather::State::default(),
+            cards_locked: false,
+            cards_sleeping: false,
+            drawings_dirty: std::cell::Cell::new(false),
             clock: super::clock::State::default(),
             dock_media: super::dock_media::State::default(),
-            dock_usage: super::dock_usage::State::default(),
             dock_shelf: super::dock_shelf::State::default(),
             dock_quote: super::dock_quote::State::default(),
             dock_accessories: super::dock_accessories::State::default(),
@@ -538,7 +534,6 @@ pub fn run() -> Result<()> {
         DROP_WINDOW.store(input.0 as isize, Ordering::Relaxed);
 
         app.schedule_backdrop_recovery();
-        app.schedule_update();
         crate::search_worker::launch(app.config.search.enabled);
         app.sync_break_timer();
         app.sync_taskband();
@@ -612,63 +607,6 @@ pub fn run() -> Result<()> {
 }
 
 impl App {
-    /// Aims the update timer at the next look: a day after the last one,
-    /// which survives restarts, and never sooner than two minutes after the
-    /// dock starts. So the dock wakes for it once a day, not on a schedule.
-    pub(super) fn schedule_update(&self) {
-        // SAFETY: Timers on our own window; setting one again replaces it.
-        unsafe {
-            if !self.config.check_updates || !self.config.auto_update {
-                let _ = KillTimer(Some(self.input), UPDATE_TIMER);
-                return;
-            }
-            // Also counted from the last try in this session: if the date
-            // could not be saved, the registry would call it due again at
-            // once, and the dock would start one update after another.
-            let since_try = self
-                .update_tried
-                .map_or(std::time::Duration::ZERO, |tried| {
-                    UPDATE_EVERY.saturating_sub(tried.elapsed())
-                });
-            let wait = muelle_shell::updates::due_in(UPDATE_EVERY)
-                .max(UPDATE_AFTER_START.saturating_sub(self.launched.elapsed()))
-                .max(since_try);
-            SetTimer(Some(self.input), UPDATE_TIMER, millis(wait), None);
-        }
-    }
-
-    /// Starts the background update: Settings without a window, which does
-    /// the network part and exits when there is nothing to install. The
-    /// dock itself never touches the network.
-    pub(super) fn update_now(&mut self) {
-        // SAFETY: Our own timer.
-        unsafe {
-            let _ = KillTimer(Some(self.input), UPDATE_TIMER);
-        }
-        if !self.config.check_updates || !self.config.auto_update {
-            return;
-        }
-        // Installing restarts the dock: not in the middle of a game.
-        if self.fullscreen {
-            // SAFETY: Our own timer.
-            unsafe { SetTimer(Some(self.input), UPDATE_TIMER, millis(UPDATE_RETRY), None) };
-            return;
-        }
-        // Recorded first: whatever happens, the next look is tomorrow.
-        muelle_shell::updates::mark_checked();
-        self.update_tried = Some(Instant::now());
-        self.schedule_update();
-        let settings = env::current_exe()
-            .ok()
-            .map(|exe| exe.with_file_name("muelle-settings.exe"))
-            .filter(|path| path.exists());
-        if let Some(settings) = settings
-            && let Err(error) = std::process::Command::new(settings).arg("--update").spawn()
-        {
-            eprintln!("muelle: actualización: {error}");
-        }
-    }
-
     pub(super) fn tick(&mut self) -> Result<Option<Outside>> {
         let now = Instant::now();
         let flying = self.flights.len();

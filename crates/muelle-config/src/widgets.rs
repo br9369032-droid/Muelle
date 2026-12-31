@@ -1,4 +1,4 @@
-//! Choices for the Dock's cards and the island: player, usage, clock.
+//! Choices for the Dock's cards and the island: player and clock.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,17 +10,6 @@ pub enum PlayerStyle {
     #[default]
     #[serde(other)]
     Classic,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum UsageGrouping {
-    /// One capsule for each AI.
-    Capsules,
-    /// One capsule for all of them.
-    #[default]
-    #[serde(other)]
-    Together,
 }
 
 /// What the menu bar clock shows.
@@ -49,19 +38,6 @@ pub enum QuoteChange {
 /// How many phrases are kept, and how many characters of each.
 pub const MAX_QUOTES: usize = 6;
 pub const MAX_QUOTE_CHARS: usize = 80;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum UsageGauge {
-    /// The percentage with its ring, without the logo.
-    Ring,
-    /// An outline around each AI's capsule that fills with its usage.
-    Border,
-    /// Logo and percentage, with a ring where there is room.
-    #[default]
-    #[serde(other)]
-    Classic,
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

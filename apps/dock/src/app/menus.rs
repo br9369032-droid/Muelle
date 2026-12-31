@@ -183,7 +183,6 @@ pub(super) fn run_outside(outside: Outside) {
                     HIDE,
                     match section {
                         IslandSection::Player => text.island_hide_player,
-                        IslandSection::Usage => text.island_hide_usage,
                     },
                 ),
                 MenuItem::Separator,
@@ -319,13 +318,11 @@ impl App {
         }
     }
 
-    /// Turns off the player or AI usage, as its switch in Settings does, and
-    /// applies it as any change saved there. Settings keeps the switch to
-    /// show it again.
+    /// Turns off the player, as its switch in Settings does, and applies it
+    /// as any change saved there. Settings keeps the switch to show it again.
     pub(super) fn hide_island_section(&mut self, section: IslandSection) -> Result<()> {
         let key = match section {
             IslandSection::Player => "menuBarMusic",
-            IslandSection::Usage => "aiUsage",
         };
         let patch = serde_json::Map::from_iter([(key.to_owned(), serde_json::Value::Bool(false))]);
         let saved = muelle_config::update_preferences(&muelle_config::default_path(), patch)?;
@@ -835,9 +832,6 @@ impl App {
         if let MenuTarget::Mascot { spot, scale } = target {
             return self.mascot_command(command, spot, scale).map(|()| None);
         }
-        if matches!(&target, MenuTarget::Weather) {
-            return self.weather_command(command, point);
-        }
         if matches!(&target, MenuTarget::Clock) {
             return self.clock_command(command);
         }
@@ -858,9 +852,6 @@ impl App {
         }
         if matches!(&target, MenuTarget::Accessories) {
             return self.dock_accessories_command(command, point);
-        }
-        if matches!(&target, MenuTarget::Usage) {
-            return self.dock_usage_command(command, point);
         }
         if matches!(&target, MenuTarget::DesktopDate) {
             return self.desktop_date_command(command, point);

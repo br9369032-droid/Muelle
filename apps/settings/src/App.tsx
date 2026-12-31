@@ -18,19 +18,14 @@ import {
   type IslandStyle,
   type IslandPosition,
   type PlayerStyle,
-  type UsageGrouping,
-  type UsageGauge,
   type ClockFormat,
   type Language,
-  type UpdateInfo,
   type WindowsPreferences,
   type WindowPreviews,
   ICON_SIZE,
   ICON_TILE_SCALE,
   DOCK_EDGE_GAP,
   DOCK_WINDOW_GAP,
-  USAGE_SPACING,
-  USAGE_INNER_SPACING,
   MAX_MAGNIFIED_SIZE,
   type IconProblem,
   type MascotArt,
@@ -43,18 +38,14 @@ import {
   readMascot,
   menuIconPreview,
   pickMenuIcon,
-  checkUpdate,
   defaultConfig,
   getAutostart,
   initialSection,
   openAnimationSettings,
   loadWindowsPreferences,
-  installUpdate,
   loadConfig,
   loadWallpaperPreview,
   logError,
-  takeSettingsTarget,
-  openReleaseNotes,
   openMascotGallery,
   openRepository,
   diagnostics,
@@ -98,9 +89,6 @@ import {
   SettingIcon,
   SpeedPreview,
   ThemePreview,
-  UsageGaugePreview,
-  UsageTilePreview,
-  WeatherTilePreview,
   IconStylePreview,
   TintSwatches,
 } from "./visuals";
@@ -108,11 +96,9 @@ import { DesktopDateSettings } from "./DesktopDateSettings";
 import { FeatureSpotlight } from "./FeatureSpotlight";
 import { type SectionId, SectionIcon } from "./icons";
 import { SearchSection } from "./SearchSection";
-import { UpdateBanner } from "./UpdateBanner";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { MascotMaker } from "./MascotMaker";
 import { DockQuoteRows, QuotesCard } from "./QuotesCard";
-import { WeatherSettings } from "./WeatherSettings";
 import {
   type FeatureAnnouncement,
   type SpotlightTarget,
@@ -128,31 +114,6 @@ import {
   textsFor,
 } from "./i18n";
 
-type UpdateState =
-  | { kind: "off" }
-  | { kind: "checking" }
-  | { kind: "current" }
-  | { kind: "available"; info: UpdateInfo }
-  | { kind: "installing"; info: UpdateInfo; progress: number | null }
-  | { kind: "installFailed"; info: UpdateInfo }
-  | { kind: "error" };
-
-const toUpdateState = (found: UpdateInfo | null): UpdateState =>
-  found ? { kind: "available", info: found } : { kind: "current" };
-
-/** An update is waiting for the user: the banner and the badge show. */
-const pendingUpdate = (state: UpdateState): UpdateInfo | null =>
-  state.kind === "available" ||
-  state.kind === "installing" ||
-  state.kind === "installFailed"
-    ? state.info
-    : null;
-
-interface ProgressEvent {
-  downloaded: number;
-  total: number | null;
-}
-
 /** Coalesce input without postponing the preview until a slider stops moving. */
 const SAVE_INTERVAL_MS = 32;
 /** How long the reset button stays armed after the first click. */
@@ -166,7 +127,6 @@ export function App() {
   // Keep the animation notice from flashing while the initial system read is pending.
   const animations = windowsPreferences?.animations ?? true;
   const [section, setSection] = useState<SectionId>("dock");
-  const [weatherTarget, setWeatherTarget] = useState(0);
   const [quotesTarget, setQuotesTarget] = useState(false);
   const [spotlightTarget, setSpotlightTarget] =
     useState<SpotlightTarget | null>(null);
@@ -177,9 +137,6 @@ export function App() {
   const [spotlightPaused, setSpotlightPaused] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [version, setVersion] = useState("");
-  const [updateState, setUpdateState] = useState<UpdateState>({
-    kind: "checking",
-  });
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [projectError, setProjectError] = useState(false);
   const [diagnosticsState, setDiagnosticsState] = useState<
@@ -192,8 +149,6 @@ export function App() {
   >("");
   const [wallpaper, setWallpaper] = useState<string | null>(null);
   const wallpaperRevision = useRef(0);
-  /** "Later" hides the banner until Settings is opened again. */
-  const [bannerDismissed, setBannerDismissed] = useState(false);
   const pending = useRef<Partial<Config> | null>(null);
   const pendingMascotPreview = useRef(false);
   const [makingMascot, setMakingMascot] = useState(false);
@@ -313,7 +268,6 @@ export function App() {
     };
     const onFocus = () => {
       refreshWallpaper();
-      readTarget();
       void refreshOnFocus().catch(logError("refresh on focus"));
     };
     readWindowsPreferences();
@@ -325,14 +279,6 @@ export function App() {
         setConfig(loaded);
         autostartConfirmed.current = starts;
         setAutostartState(starts);
-        // The only network access in Muelle, and the user can turn it off.
-        if (!loaded.checkUpdates) {
-          setUpdateState({ kind: "off" });
-          return;
-        }
-        checkUpdate()
-          .then((found) => alive && setUpdateState(toUpdateState(found)))
-          .catch(() => alive && setUpdateState({ kind: "error" }));
       })
       .catch((error) => alive && setFailed(String(error)));
     // The search window's "settings" result opens this app at its page, and
@@ -356,35 +302,6 @@ export function App() {
     getVersion()
       .then((current) => alive && setVersion(current))
       .catch(logError("version"));
-    const progress = listen<ProgressEvent>("update-progress", ({ payload }) => {
-      const share = payload.total
-        ? Math.min(payload.downloaded / payload.total, 1)
-        : null;
-      setUpdateState((state) =>
-        state.kind === "installing" ? { ...state, progress: share } : state,
-      );
-    });
-    const readTarget = () => {
-      void takeSettingsTarget()
-        .then((target) => {
-          if (alive && target === "weather") {
-            setSection("dock");
-            setWeatherTarget((current) => current + 1);
-          }
-        })
-        .catch(logError("settings target"));
-    };
-    // Subscribe before consuming the initial target; the native one-shot state
-    // retains requests made before this webview finished loading.
-    const navigation = listen("settings-navigation", readTarget)
-      .then((unlisten) => {
-        if (alive) readTarget();
-        return unlisten;
-      })
-      .catch(() => {
-        if (alive) readTarget();
-        return () => {};
-      });
     // "Use in Muelle" on the site: it is shown first, and used if they want.
     const readMascotLink = () => {
       void linkedMascot()
@@ -433,9 +350,7 @@ export function App() {
       window.removeEventListener("focus", onFocus);
       window.clearTimeout(timer.current);
       window.clearTimeout(resetTimer.current);
-      progress.then((unlisten) => unlisten()).catch(() => {});
       shown.then((unlisten) => unlisten()).catch(() => {});
-      navigation.then((unlisten) => unlisten()).catch(() => {});
       mascotLinks.then((unlisten) => unlisten()).catch(() => {});
       close.then((unlisten) => unlisten()).catch(() => {});
     };
@@ -448,16 +363,6 @@ export function App() {
       ?.scrollIntoView({ block: "center" });
     setQuotesTarget(false);
   }, [config, section, quotesTarget]);
-
-  useEffect(() => {
-    if (config && section === "dock" && weatherTarget) {
-      const target = document.getElementById("weather-settings");
-      if (target) {
-        target.scrollIntoView({ block: "start" });
-        setWeatherTarget(0);
-      }
-    }
-  }, [!!config, section, weatherTarget]);
 
   // Shows the change at once and saves the latest value shortly after, so a
   // slider drag does not write the file on every pixel.
@@ -610,26 +515,6 @@ export function App() {
     });
   }, []);
 
-  const recheck = useCallback(() => {
-    setUpdateState({ kind: "checking" });
-    checkUpdate()
-      .then((found) => setUpdateState(toUpdateState(found)))
-      .catch(() => setUpdateState({ kind: "error" }));
-  }, []);
-
-  const install = useCallback((info: UpdateInfo) => {
-    setUpdateState({ kind: "installing", info, progress: null });
-    // On success the installer replaces this app and this process exits.
-    installUpdate().catch(() =>
-      setUpdateState({ kind: "installFailed", info }),
-    );
-  }, []);
-
-  const showNotes = useCallback((info: UpdateInfo) => {
-    if (info.notes)
-      openReleaseNotes(info.notes).catch(logError("release notes"));
-  }, []);
-
   // Built by the backend with the location and user name removed; the user
   // decides where to paste it.
   const copyDiagnostics = useCallback(() => {
@@ -775,8 +660,7 @@ export function App() {
   const iconShown = config.menuBarCircle ?? true;
   const ownMenuBarTheme = config.menuBarAppearance != null;
   // The island needs the menu bar and something to put in it.
-  const islandAvailable =
-    config.menuBar && (config.menuBarMusic || config.aiUsage);
+  const islandAvailable = config.menuBar && config.menuBarMusic;
   const islandShown = islandAvailable && (config.menuBarIsland ?? true);
   // Unless one was chosen, each style keeps its own place.
   const islandPosition =
@@ -785,27 +669,6 @@ export function App() {
       : config.menuBarIslandStyle === "bubble"
         ? "right"
         : "center";
-  // Separate from the island, the AI usage shows even while the island is hidden.
-  const usageAvailable = config.menuBar && config.aiUsage;
-  const usageSeparate =
-    usageAvailable && (config.menuBarUsageSeparate ?? false);
-  const usagePosition =
-    config.menuBarUsagePosition && config.menuBarUsagePosition !== "auto"
-      ? config.menuBarUsagePosition
-      : "right";
-  const usageGrouping = config.menuBarUsageGrouping ?? "together";
-  // The border needs a capsule per AI. Elsewhere the classic design stands in
-  // for it, and the saved choice stays as it was.
-  const borderOffered = usageSeparate && usageGrouping === "capsules";
-  const savedGauge = config.menuBarUsageGauge ?? "classic";
-  const usageGauge =
-    savedGauge === "border" && !borderOffered ? "classic" : savedGauge;
-  const gaugeChoices: readonly UsageGauge[] = borderOffered
-    ? ["classic", "ring", "border"]
-    : ["classic", "ring"];
-  const usageShown = usageAvailable && (usageSeparate || islandShown);
-  const usageInNotch = !usageSeparate && config.menuBarIslandStyle !== "bubble";
-  const usageManualSpacing = config.menuBarUsageManualSpacing ?? false;
   const playerShown = islandShown && config.menuBarMusic;
   const displays = windowsPreferences?.displays ?? [];
   const selectedDisplay = displays.find(
@@ -833,11 +696,6 @@ export function App() {
     preview: <ThemePreview appearance={theme} wallpaper={wallpaper} />,
   }));
   const appWindow = getCurrentWindow();
-  const waiting = pendingUpdate(updateState);
-  // An update the user asked for keeps its banner even after "Later".
-  const showBanner =
-    waiting !== null && (!bannerDismissed || updateState.kind !== "available");
-
   return (
     <div
       className="window"
@@ -897,7 +755,6 @@ export function App() {
               section={id}
               active={section === id}
               onSelect={() => setSection(id)}
-              badge={id === "system" && waiting ? t.updateBadge : undefined}
             >
               {sectionTitle(t, id)}
             </NavItem>
@@ -937,20 +794,6 @@ export function App() {
         <header className="content-title" data-tauri-drag-region>
           {sectionTitle(t, section)}
         </header>
-        {showBanner && waiting ? (
-          <UpdateBanner
-            t={t}
-            info={waiting}
-            progress={
-              updateState.kind === "installing" ? updateState.progress : null
-            }
-            installing={updateState.kind === "installing"}
-            failed={updateState.kind === "installFailed"}
-            onInstall={() => install(waiting)}
-            onLater={() => setBannerDismissed(true)}
-            onNotes={() => showNotes(waiting)}
-          />
-        ) : null}
         <div className="content-body" key={section}>
           {section === "appearance" ? (
             <>
@@ -1741,14 +1584,6 @@ export function App() {
                     onChange={(dockClock) => update({ dockClock })}
                   />
                 </Row>
-                <div id="weather-settings">
-                  <WeatherSettings
-                    config={config}
-                    texts={t}
-                    onChange={update}
-                    wallpaper={wallpaper}
-                  />
-                </div>
                 <Row
                   icon={<DockCardIcon widget="media" config={config} />}
                   label={t.dockMusic}
@@ -1847,50 +1682,6 @@ export function App() {
                       {t.menuBarMusicFolderChoose}
                     </button>
                   </div>
-                </SubRow>
-                <Row
-                  icon={<DockCardIcon widget="usage" config={config} />}
-                  label={t.dockUsage}
-                  hint={t.dockUsageHint}
-                >
-                  <Toggle
-                    label={t.dockUsage}
-                    checked={config.dockUsage ?? false}
-                    onChange={(dockUsage) => update({ dockUsage })}
-                  />
-                </Row>
-                <SubRow
-                  label={t.menuBarIslandAiNotices}
-                  hint={t.menuBarIslandAiNoticesHint}
-                  open={config.dockUsage ?? false}
-                >
-                  <Toggle
-                    label={t.menuBarIslandAiNotices}
-                    checked={config.menuBarIslandAiNotices ?? true}
-                    onChange={(menuBarIslandAiNotices) =>
-                      update({ menuBarIslandAiNotices })
-                    }
-                  />
-                </SubRow>
-                <SubRow label={t.menuBarIslandAiNoticesSound} hint={t.menuBarIslandAiNoticesSoundHint} open={(config.dockUsage ?? false) && (config.menuBarIslandAiNotices ?? true)}>
-                  <Toggle
-                    label={t.menuBarIslandAiNoticesSound}
-                    checked={config.menuBarIslandAiNoticesSound ?? false}
-                    onChange={(menuBarIslandAiNoticesSound) => update({ menuBarIslandAiNoticesSound })}
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.aiUsageBackground}
-                  hint={t.aiUsageBackgroundHint}
-                  open={config.dockUsage ?? false}
-                >
-                  <Toggle
-                    label={t.aiUsageBackground}
-                    checked={config.aiUsageBackground ?? false}
-                    onChange={(aiUsageBackground) =>
-                      update({ aiUsageBackground })
-                    }
-                  />
                 </SubRow>
                 <Row icon={<DockCardIcon widget="monitor" config={config} />} label={t.dockSystemMonitor} hint={t.dockSystemMonitorHint}>
                   <Toggle
@@ -2223,14 +2014,6 @@ export function App() {
                       onChange={(menuBarMusic) => update({ menuBarMusic })}
                     />
                     <FeatureTile
-                      key="ai"
-                      label={t.aiUsage}
-                      hint={t.aiUsageHint}
-                      preview={<UsageTilePreview />}
-                      checked={config.aiUsage}
-                      onChange={(aiUsage) => update({ aiUsage })}
-                    />
-                    <FeatureTile
                       key="accessories"
                       label={t.accessoryBattery}
                       hint={t.accessoryBatteryHint}
@@ -2249,14 +2032,6 @@ export function App() {
                       onChange={(menuBarSystemMonitor) =>
                         update({ menuBarSystemMonitor })
                       }
-                    />
-                    <FeatureTile
-                      key="weather"
-                      label={t.weatherShow}
-                      hint={t.weatherHint}
-                      preview={<WeatherTilePreview />}
-                      checked={config.menuBarWeather ?? false}
-                      onChange={(menuBarWeather) => update({ menuBarWeather })}
                     />
                     <FeatureTile
                       key="notifications"
@@ -2591,36 +2366,9 @@ export function App() {
                   />
                 </SubRow>
                 <SubRow
-                  label={t.menuBarUsageSeparate}
-                  hint={t.menuBarUsageSeparateHint}
-                  open={usageAvailable}
-                >
-                  <Toggle
-                    label={t.menuBarUsageSeparate}
-                    checked={config.menuBarUsageSeparate ?? false}
-                    onChange={(menuBarUsageSeparate) =>
-                      update({ menuBarUsageSeparate })
-                    }
-                  />
-                </SubRow>
-                <SubRow label={t.menuBarUsagePosition} open={usageSeparate}>
-                  <Segmented<IslandPosition>
-                    label={t.menuBarUsagePosition}
-                    value={usagePosition}
-                    options={[
-                      { value: "left", label: t.islandPositionLeft },
-                      { value: "center", label: t.islandPositionCenter },
-                      { value: "right", label: t.islandPositionRight },
-                    ]}
-                    onChange={(menuBarUsagePosition) =>
-                      update({ menuBarUsagePosition })
-                    }
-                  />
-                </SubRow>
-                <SubRow
                   label={t.islandHoverExpand}
                   hint={t.islandHoverExpandHint}
-                  open={islandShown || usageSeparate}
+                  open={islandShown}
                 >
                   <Toggle
                     label={t.islandHoverExpand}
@@ -2649,7 +2397,7 @@ export function App() {
                   </div>
                 </SubRow>
               </Card>
-              {islandShown || usageSeparate ? (
+              {islandShown ? (
                 <Card title={t.appearance}>
                   <SubRow label={t.islandStyle} stacked open={islandShown}>
                     <VisualChoices<IslandStyle>
@@ -2710,7 +2458,7 @@ export function App() {
                   <SubRow
                     label={t.menuBarIslandDarkPopups}
                     hint={t.menuBarIslandDarkPopupsHint}
-                    open={islandShown || usageSeparate}
+                    open={islandShown}
                   >
                     <Toggle
                       label={t.menuBarIslandDarkPopups}
@@ -2756,119 +2504,6 @@ export function App() {
                       }
                     />
                   </SubRow>
-                  <SubRow label={t.menuBarUsageGrouping} open={usageSeparate}>
-                    <Segmented<UsageGrouping>
-                      label={t.menuBarUsageGrouping}
-                      value={usageGrouping}
-                      options={[
-                        {
-                          value: "together",
-                          label: t.menuBarUsageGroupingTogether,
-                        },
-                        {
-                          value: "capsules",
-                          label: t.menuBarUsageGroupingCapsules,
-                        },
-                      ]}
-                      onChange={(menuBarUsageGrouping) =>
-                        update({ menuBarUsageGrouping })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow label={t.menuBarUsageGauge} stacked open={usageShown}>
-                    <VisualChoices<UsageGauge>
-                      label={t.menuBarUsageGauge}
-                      hideLabel
-                      value={usageGauge}
-                      options={gaugeChoices.map((gauge) => ({
-                        value: gauge,
-                        label: gaugeName(t, gauge),
-                        preview: (
-                          <UsageGaugePreview
-                            gauge={gauge}
-                            notch={usageInNotch}
-                            wallpaper={wallpaper}
-                          />
-                        ),
-                      }))}
-                      onChange={(menuBarUsageGauge) =>
-                        update({ menuBarUsageGauge })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow label={t.menuBarUsagePercent} open={usageShown}>
-                    <Toggle
-                      label={t.menuBarUsagePercent}
-                      checked={config.menuBarUsagePercent ?? true}
-                      onChange={(menuBarUsagePercent) =>
-                        update({ menuBarUsagePercent })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.menuBarUsageWeekly}
-                    hint={t.menuBarUsageWeeklyHint}
-                    open={usageShown && (config.menuBarUsagePercent ?? true)}
-                  >
-                    <Toggle
-                      label={t.menuBarUsageWeekly}
-                      checked={config.menuBarUsageWeekly ?? false}
-                      onChange={(menuBarUsageWeekly) =>
-                        update({ menuBarUsageWeekly })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.aiUsageBackground}
-                    hint={t.aiUsageBackgroundHint}
-                    open={usageShown}
-                  >
-                    <Toggle
-                      label={t.aiUsageBackground}
-                      checked={config.aiUsageBackground ?? false}
-                      onChange={(aiUsageBackground) =>
-                        update({ aiUsageBackground })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow label={t.menuBarUsageManualSpacing} open={usageShown}>
-                    <Toggle
-                      label={t.menuBarUsageManualSpacing}
-                      checked={usageManualSpacing}
-                      onChange={(menuBarUsageManualSpacing) =>
-                        update({ menuBarUsageManualSpacing })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.menuBarUsageSpacing}
-                    open={usageShown && usageManualSpacing}
-                  >
-                    <Slider
-                      label={t.menuBarUsageSpacing}
-                      value={config.menuBarUsageSpacing ?? 16}
-                      min={USAGE_SPACING.min}
-                      max={USAGE_SPACING.max}
-                      onChange={(menuBarUsageSpacing) =>
-                        update({ menuBarUsageSpacing })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.menuBarUsageInnerSpacing}
-                    hint={t.menuBarUsageInnerSpacingHint}
-                    open={usageShown && usageManualSpacing}
-                  >
-                    <Slider
-                      label={t.menuBarUsageInnerSpacing}
-                      value={config.menuBarUsageInnerSpacing ?? 6}
-                      min={USAGE_INNER_SPACING.min}
-                      max={USAGE_INNER_SPACING.max}
-                      onChange={(menuBarUsageInnerSpacing) =>
-                        update({ menuBarUsageInnerSpacing })
-                      }
-                    />
-                  </SubRow>
                 </Card>
               ) : null}
             </>
@@ -2901,57 +2536,6 @@ export function App() {
                     ]}
                     onChange={(language) => update({ language })}
                   />
-                </Row>
-              </Card>
-              <Card title={t.updates}>
-                <Row
-                  icon={<SettingIcon name="updates" />}
-                  label={t.checkUpdates}
-                  hint={t.checkUpdatesHint}
-                >
-                  <Toggle
-                    label={t.checkUpdates}
-                    checked={config.checkUpdates}
-                    onChange={(checkUpdates) => update({ checkUpdates })}
-                  />
-                </Row>
-                <SubRow
-                  label={t.autoUpdate}
-                  hint={t.autoUpdateHint}
-                  open={config.checkUpdates}
-                >
-                  <Toggle
-                    label={t.autoUpdate}
-                    checked={config.autoUpdate}
-                    onChange={(autoUpdate) => update({ autoUpdate })}
-                  />
-                </SubRow>
-                <Row
-                  icon={<SettingIcon name="info" />}
-                  label={t.updatesNow}
-                  hint={updateHint(t, updateState, version)}
-                >
-                  {waiting && updateState.kind !== "installing" ? (
-                    <button
-                      type="button"
-                      className="push push-primary"
-                      onClick={() => install(waiting)}
-                    >
-                      {t.updatesInstall}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="push"
-                      disabled={
-                        updateState.kind === "checking" ||
-                        updateState.kind === "installing"
-                      }
-                      onClick={recheck}
-                    >
-                      {t.updatesCheck}
-                    </button>
-                  )}
                 </Row>
               </Card>
               <Card>
@@ -3063,25 +2647,6 @@ export function App() {
   );
 }
 
-function updateHint(t: Texts, state: UpdateState, version: string): string {
-  switch (state.kind) {
-    case "off":
-      return t.updatesOff;
-    case "checking":
-      return t.updatesChecking;
-    case "current":
-      return t.updatesCurrent.replace("{version}", version);
-    case "available":
-      return t.updatesAvailable.replace("{version}", state.info.version);
-    case "installing":
-      return t.updatesInstalling;
-    case "installFailed":
-      return t.updateInstallError;
-    case "error":
-      return t.updatesError;
-  }
-}
-
 const SECTIONS: readonly SectionId[] = [
   "appearance",
   "dock",
@@ -3163,17 +2728,6 @@ function withDisplayPosition(
   return next;
 }
 
-function gaugeName(t: Texts, gauge: UsageGauge): string {
-  switch (gauge) {
-    case "classic":
-      return t.menuBarUsageGaugeClassic;
-    case "ring":
-      return t.menuBarUsageGaugeRing;
-    case "border":
-      return t.menuBarUsageGaugeBorder;
-  }
-}
-
 /** Material presets style the shell; only explicit light/dark override Windows' app theme. */
 const windowTheme = (theme: Appearance) =>
   theme === "light" || theme === "dark" ? theme : null;
@@ -3203,12 +2757,10 @@ interface NavItemProps {
   section: SectionId;
   active: boolean;
   onSelect: () => void;
-  /** Accessible text of a red badge, as macOS shows for a pending update. */
-  badge?: string;
   children: string;
 }
 
-function NavItem({ section, active, onSelect, badge, children }: NavItemProps) {
+function NavItem({ section, active, onSelect, children }: NavItemProps) {
   return (
     <button
       type="button"
@@ -3218,11 +2770,6 @@ function NavItem({ section, active, onSelect, badge, children }: NavItemProps) {
     >
       <SectionIcon section={section} />
       {children}
-      {badge ? (
-        <span className="nav-badge" role="img" aria-label={badge}>
-          1
-        </span>
-      ) : null}
     </button>
   );
 }

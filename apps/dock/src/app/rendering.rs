@@ -19,8 +19,9 @@ use muelle_shell::{
 use windows::Win32::{
     Foundation::{HWND, RECT},
     UI::WindowsAndMessaging::{
-        BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, HWND_TOPMOST, SWP_HIDEWINDOW,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetTimer,
+        BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, HWND_TOPMOST, KillTimer,
+        SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+        SetTimer,
     },
 };
 
@@ -29,15 +30,15 @@ use crate::thumbnails::Corners;
 use crate::weather::{Sizes, reserve_cards};
 
 use super::{
-    App, BADGE_CORNER, BOUNCE_HEIGHT, ENTER_HALO, Entry, FLOAT_MARGIN, LABEL_ROOM, LEAVE_HALO,
-    RANGE_IN_ICONS, REORDER_DURATION, REVEAL_STRIP, ReorderMotion, Role, SHADOW_ROOM,
-    SIDE_LABEL_MAX, START_ID, Stage, StageKey, TRIM_DELAY_MS, TRIM_TIMER, place, window_id,
-    window_of,
+    App, BADGE_CORNER, BOUNCE_HEIGHT, ENTER_HALO, Entry, FLOAT_MARGIN, HIDE_DELAY_MS, HIDE_TIMER,
+    LABEL_ROOM, LEAVE_HALO, RANGE_IN_ICONS, REORDER_DURATION, REVEAL_STRIP, ReorderMotion, Role,
+    SHADOW_ROOM, SIDE_LABEL_MAX, START_ID, Stage, StageKey, TRIM_DELAY_MS, TRIM_TIMER, place,
+    window_id, window_of,
 };
 
 /// Places the Dock's own windows in one atomic `DeferWindowPos` commit, ordered
 /// strictly top-to-bottom (`corner > cards > input > visual`) so `visual` never
-/// momentarily covers the weather or clock card between separate calls.
+/// momentarily covers a card between separate calls.
 fn place_dock_stack_atomically(
     visual: HWND,
     visual_zone: &RECT,
@@ -765,8 +766,7 @@ impl App {
             Vec::new()
         };
         // Apply the entire Dock Z-order stack atomically (corner > cards >
-        // input > visual) so `self.visual` never flashes above the weather or
-        // clock card between separate `SetWindowPos` calls (issue #242).
+        // input > visual) so `self.visual` never flashes above a card between separate `SetWindowPos` calls (issue #242).
         if place_dock_stack_atomically(
             self.visual,
             &stage.window_zone,
@@ -789,6 +789,119 @@ impl App {
         Ok(())
     }
 
+    /// Every card at the Dock's end, shown or hidden as things stand now.
+    /// The cards show and hide at the same moments, so they sync together.
+    pub(super) fn sync_cards(&mut self) {
+        self.sync_clock();
+        self.sync_dock_media();
+        self.sync_dock_monitor();
+        self.sync_dock_shelf();
+        self.sync_dock_quote();
+        self.sync_dock_accessories_card();
+        self.sync_dock_status();
+    }
+
+    /// Whether the Dock's cards may show at all, whichever is on.
+    pub(super) fn cards_allowed(&self) -> bool {
+        self.cards_unlocked() && !self.fullscreen && self.slide.value < 1.0
+    }
+
+    /// Whether the session is in use and the Docks are settled.
+    pub(super) fn cards_unlocked(&self) -> bool {
+        !self.cards_locked && !self.cards_sleeping && self.moving_since.is_none()
+    }
+
+    pub(super) fn set_cards_locked(&mut self, locked: bool) {
+        self.cards_locked = locked;
+        self.sync_cards();
+    }
+
+    pub(super) fn set_cards_suspended(&mut self, sleeping: bool) {
+        self.cards_sleeping = sleeping;
+        if sleeping {
+            self.sync_cards();
+            self.sync_clock();
+        }
+    }
+
+    /// Wake, unlock and system time changes recover the Dock clock, the
+    /// focus session and the phrase card.
+    pub(super) fn cards_resumed(&mut self) -> Result<()> {
+        self.clock_resumed();
+        self.focus_tick()?;
+        self.dock_quote_tick()?;
+        self.sync_cards();
+        Ok(())
+    }
+
+    /// A card's drawings were released: flush them on the idle trim.
+    pub(super) fn queue_graphics_trim(&self) {
+        if !self.drawings_dirty.replace(true) {
+            self.schedule_trim();
+        }
+    }
+
+    pub(super) fn flush_drawings(&self) -> Result<()> {
+        if self.drawings_dirty.replace(false) {
+            self.gfx.flush_released_drawings()?;
+        }
+        Ok(())
+    }
+
+    /// The pointer entered or left one of the Dock's cards.
+    pub(super) fn card_hover(&mut self, entered: bool) -> Result<()> {
+        // Reordering, OLE drag and Alt+Tab keep their own hover controller.
+        if self.drag.is_some() || self.drag_over || self.switching {
+            return Ok(());
+        }
+        if entered
+            && (self.hovering
+                || self.pointed
+                || self.amount.target != 0.0
+                || self.slide.target != 0.0
+                || self.preview.is_some())
+        {
+            // The card can intercept input while the Dock is still sliding.
+            // Finish revealing it and transfer the hold without a hide pulse.
+            self.hovering = false;
+            self.pointed = false;
+            self.hovered = None;
+            self.amount.target = 0.0;
+            self.slide.target = 0.0;
+            self.last_frame = Instant::now();
+            self.close_preview();
+            self.place_windows()?;
+            self.render()?;
+        }
+        if entered {
+            // Closing an app preview can arm this timer: cancel it after
+            // the transfer, with the card hold already established.
+            // SAFETY: Our own window, on its thread.
+            unsafe {
+                let _ = KillTimer(Some(self.input), HIDE_TIMER);
+            }
+        }
+        if !entered && self.config.hides_automatically() {
+            // SAFETY: Our own window, on its thread.
+            unsafe {
+                SetTimer(Some(self.input), HIDE_TIMER, HIDE_DELAY_MS, None);
+            }
+        }
+        Ok(())
+    }
+
+    /// A menu closed: re-arm every card's pointer-leave tracking.
+    pub(super) fn cards_after_menu(&mut self, pointer: HWND) {
+        self.clock_after_menu(pointer);
+        self.dock_media_after_menu(pointer);
+        self.dock_monitor_after_menu(pointer);
+        self.dock_shelf_after_menu(pointer);
+        self.dock_quote_after_menu(pointer);
+        self.dock_accessories_after_menu(pointer);
+        self.mirror_cards_after_menu(pointer);
+        self.dock_status_after_menu(pointer);
+    }
+
     pub(super) fn schedule_trim(&self) {
         // SAFETY: `self.input` is this live window, and this call runs on its UI thread.
         unsafe { SetTimer(Some(self.input), TRIM_TIMER, TRIM_DELAY_MS, None) };
@@ -796,9 +909,9 @@ impl App {
 
     pub(super) fn trim_if_idle(&self) {
         if !self.hovering && !self.is_animating() {
-            if let Err(error) = self.flush_weather_drawings() {
+            if let Err(error) = self.flush_drawings() {
                 crate::recovery::graphics_error(&error);
-                muelle_shell::log::line(&format!("liberación gráfica del clima: {error:#}"));
+                muelle_shell::log::line(&format!("liberación gráfica de las tarjetas: {error:#}"));
             }
             muelle_shell::screen::release_capture_cache();
             power::trim_memory();
@@ -809,7 +922,7 @@ impl App {
         self.sync_companion();
         let on_screen = self.dock_on_screen();
         let Some(stage) = &mut self.stage else {
-            self.sync_weather();
+            self.sync_cards();
             return Ok(());
         };
         let mut state = magnify(
@@ -943,7 +1056,7 @@ impl App {
                 self.thumbnails.place(hwnd, slot, corners, opacity);
             }
         }
-        self.sync_weather();
+        self.sync_cards();
         self.render_dock_mirrors()?;
         Ok(())
     }
@@ -997,7 +1110,7 @@ mod placement_tests {
             bottom: -31_999,
         };
         // SAFETY: Test-local off-screen 1x1 topmost windows destroyed before returning.
-        let (visual, input, weather, clock) = unsafe {
+        let (visual, input, media, clock) = unsafe {
             let instance = GetModuleHandleW(None)?;
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(proc),
@@ -1030,7 +1143,7 @@ mod placement_tests {
         };
 
         let placed =
-            place_dock_stack_atomically(visual, &rect, input, &rect, true, &[clock, weather], None);
+            place_dock_stack_atomically(visual, &rect, input, &rect, true, &[clock, media], None);
 
         let order = {
             struct Collector {
@@ -1045,7 +1158,7 @@ mod placement_tests {
                 true.into()
             }
             let mut state = Collector {
-                targets: [clock, weather, input, visual],
+                targets: [clock, media, input, visual],
                 seen: Vec::with_capacity(4),
             };
             unsafe {
@@ -1056,13 +1169,13 @@ mod placement_tests {
 
         unsafe {
             let _ = DestroyWindow(clock);
-            let _ = DestroyWindow(weather);
+            let _ = DestroyWindow(media);
             let _ = DestroyWindow(input);
             let _ = DestroyWindow(visual);
         }
 
         placed?;
-        assert_eq!(order, vec![clock, weather, input, visual]);
+        assert_eq!(order, vec![clock, media, input, visual]);
         Ok(())
     }
 

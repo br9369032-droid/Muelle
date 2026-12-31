@@ -471,8 +471,6 @@ mod tests {
                 scale: 1.5,
                 revision: 0,
                 language: muelle_config::Language::Es,
-                temperature_unit: Default::default(),
-                style: Default::default(),
             };
             let face = Glass {
                 theme,

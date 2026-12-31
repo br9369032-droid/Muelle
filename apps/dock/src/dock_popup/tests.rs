@@ -175,8 +175,6 @@ fn native_shelf_status_and_notice_draw_every_layout() -> Result<()> {
                     scale: 1.5,
                     revision: 0,
                     language: muelle_config::Language::Es,
-                    temperature_unit: Default::default(),
-                    style: Default::default(),
                 };
                 cards.push(Card::new(&gfx, key, face)?);
                 left += width as i32 + 40;

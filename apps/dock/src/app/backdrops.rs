@@ -58,12 +58,8 @@ impl App {
         if let Some(stack) = &self.folder_stack {
             stack.refresh_backdrops(&self.gfx)?;
         }
-        if let Some(card) = &self.weather.card {
-            card.refresh_backdrops(&self.gfx)?;
-        }
         self.refresh_clock_backdrops()?;
         self.refresh_dock_media_backdrops()?;
-        self.refresh_dock_usage_backdrops()?;
         self.refresh_dock_monitor_backdrops()?;
         self.refresh_dock_shelf_backdrops()?;
         self.refresh_dock_quote_backdrops()?;
@@ -72,9 +68,6 @@ impl App {
             notice.refresh_backdrops(&self.gfx)?;
         }
         self.refresh_dock_status_backdrops()?;
-        if let Some(popup) = &self.weather.popup {
-            popup.refresh_backdrops(&self.gfx)?;
-        }
         Ok(())
     }
 
@@ -99,20 +92,13 @@ impl App {
         if let Some(stack) = &self.folder_stack {
             stack.refresh_backdrops(&self.gfx)?;
         }
-        if let Some(card) = &self.weather.card {
-            card.refresh_backdrops(&self.gfx)?;
-        }
         self.refresh_clock_backdrops()?;
         self.refresh_dock_media_backdrops()?;
-        self.refresh_dock_usage_backdrops()?;
         self.refresh_dock_monitor_backdrops()?;
         self.refresh_dock_shelf_backdrops()?;
         self.refresh_dock_quote_backdrops()?;
         self.refresh_dock_accessories_backdrops()?;
         self.refresh_dock_status_backdrops()?;
-        if let Some(popup) = &self.weather.popup {
-            popup.refresh_backdrops(&self.gfx)?;
-        }
         Ok(())
     }
 
@@ -180,7 +166,7 @@ impl App {
         let old_target = std::mem::replace(&mut self.target, new_target);
         self.thumbnails = crate::thumbnails::Thumbnails::new(self.visual);
         self.dock_mirrors.clear();
-        // Weather and clock cards draw without a HostBackdropBrush, so keep
+        // The cards draw without a HostBackdropBrush, so keep
         // them alive while `place_windows` atomically slots `new_visual` behind
         // them (issue #242).
         self.stage = None;
@@ -242,7 +228,6 @@ mod tests {
             LEAVE_TIMER,
             PINS_TIMER,
             SPRING_TIMER,
-            UPDATE_TIMER,
             PREVIEW_TIMER,
             MASCOT_TIMER,
             COMPANION_TIMER,
@@ -254,7 +239,6 @@ mod tests {
             WELCOME_TIMER,
             BREAK_TIMER,
             CLOCK_TIMER,
-            weather::TIMER,
             STARTUP_TIMER,
         ];
         let unique: std::collections::HashSet<_> = ids.into_iter().collect();
@@ -265,8 +249,8 @@ mod tests {
         );
     }
     #[test]
-    #[ignore = "Hidden owned window timers only; no weather request or desktop settings changes"]
-    fn native_startup_and_weather_timers_can_both_deliver_messages() -> Result<()> {
+    #[ignore = "Hidden owned window timers only; no desktop settings changes"]
+    fn native_startup_and_clock_timers_can_both_deliver_messages() -> Result<()> {
         use std::{
             collections::HashSet,
             time::{Duration, Instant},
@@ -306,9 +290,9 @@ mod tests {
             }
         }
         let _window = Window(hwnd);
-        let weather = super::super::weather::TIMER;
+        let clock = super::super::CLOCK_TIMER;
         unsafe {
-            assert_ne!(SetTimer(Some(hwnd), weather, 10, None), 0);
+            assert_ne!(SetTimer(Some(hwnd), clock, 10, None), 0);
             assert_ne!(SetTimer(Some(hwnd), STARTUP_TIMER, 10, None), 0);
         }
         let mut received = HashSet::new();
@@ -323,10 +307,10 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         unsafe {
-            let _ = KillTimer(Some(hwnd), weather);
+            let _ = KillTimer(Some(hwnd), clock);
             let _ = KillTimer(Some(hwnd), STARTUP_TIMER);
         }
-        assert_eq!(received, HashSet::from([weather, STARTUP_TIMER]));
+        assert_eq!(received, HashSet::from([clock, STARTUP_TIMER]));
         assert_eq!(
             received.len(),
             2,

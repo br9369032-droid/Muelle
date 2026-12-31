@@ -57,7 +57,6 @@ const base = {
   menuBarIslandStyle: "notch",
   menuBarIslandDarkPopups: true,
   dockShimmer: true,
-  checkUpdates: false,
   appearance: "auto",
   pinned: [],
   recent: [],
@@ -139,7 +138,6 @@ function fixture(
     calls = [],
     listeners = new Map(),
     nativeEvents = new Map();
-  let settingsTarget = galleryNative.settingsTarget ?? null;
   let stateIndex = 0,
     refIndex = 0,
     nextTimer = 0,
@@ -147,9 +145,7 @@ function fixture(
     close;
   const loaded = { ...base, ...config };
   const gallery = section === "gallery";
-  const weather = section === "weather";
   const making = section === "mascotMaker";
-  const weatherCalls = [];
   const wallpaperCalls = [],
     wallpaperPreviews = [],
     slideshowCalls = [],
@@ -180,9 +176,9 @@ function fixture(
       const index = stateIndex++;
       if (!(index in states))
         states[index] =
-          !gallery && !weather && !making && index === 0
+          !gallery && !making && index === 0
             ? { ...loaded }
-            : !gallery && !weather && !making && initial === "dock"
+            : !gallery && !making && initial === "dock"
               ? section
               : typeof initial === "function"
                 ? initial()
@@ -232,28 +228,8 @@ function fixture(
       },
       invoke: async (command, args) => {
         switch (command) {
-          case "search_weather_cities":
-            weatherCalls.push({ search: args.query, language: args.language });
-            return galleryNative.searchCities?.(args.query);
-          case "locate_weather":
-            weatherCalls.push("locate");
-            return galleryNative.locateWeather?.();
-          case "cancel_weather_location":
-            weatherCalls.push("cancel");
-            return;
-          case "open_weather_location_settings":
-            weatherCalls.push("privacy");
-            return;
-          case "open_weather_attribution":
-            weatherCalls.push("source");
-            return;
           case "get_config":
             return { ...loaded };
-          case "settings_target": {
-            const target = settingsTarget;
-            settingsTarget = null;
-            return target;
-          }
           case "get_autostart":
             return false;
           case "windows_preferences":
@@ -376,8 +352,6 @@ function fixture(
             (making && filename === path.join(source, "MascotMaker.tsx")) ||
             (gallery &&
               filename === path.join(source, "WallpaperGallery.tsx")) ||
-            (weather &&
-              filename === path.join(source, "WeatherSettings.tsx")) ||
             (section === "searchSection" &&
               filename === path.join(source, "SearchSection.tsx")))
         )
@@ -400,7 +374,6 @@ function fixture(
   }
   const { App } = load(path.join(source, "App.tsx"));
   const { WallpaperGallery } = load(path.join(source, "WallpaperGallery.tsx"));
-  const { WeatherSettings } = load(path.join(source, "WeatherSettings.tsx"));
   const { SearchSection } = load(path.join(source, "SearchSection.tsx"));
   const { MascotMaker } = load(path.join(source, "MascotMaker.tsx"));
   function render() {
@@ -411,15 +384,6 @@ function fixture(
           texts: texts[loaded.language],
           onApplied: (preview) => wallpaperPreviews.push(preview),
         })
-      : weather
-        ? WeatherSettings({
-            config: loaded,
-            texts: texts[loaded.language],
-            onChange: (patch) => {
-              Object.assign(loaded, patch);
-              calls.push(patch);
-            },
-          })
         : making
           ? MascotMaker({
               t: texts[loaded.language],
@@ -457,17 +421,11 @@ function fixture(
     clockPicks,
     mascotPreviews,
     iconPicks,
-    weatherCalls,
     external(patch) {
       Object.assign(loaded, patch);
     },
     async focus() {
       listeners.get("focus")?.();
-      await settle();
-    },
-    async weatherTarget() {
-      settingsTarget = "weather";
-      nativeEvents.get("settings-navigation")?.();
       await settle();
     },
     async emitNative(event, payload) {
@@ -503,7 +461,7 @@ function fixture(
       });
     },
     body() {
-      return gallery || weather
+      return gallery
         ? render()
         : find((node) => node.props.className === "content-body");
     },
@@ -1044,10 +1002,8 @@ test("retired Windows status-item overrides expose no controls and create no sav
           [
             texts[language].menuBarShow,
             texts[language].menuBarMusic,
-            texts[language].aiUsage,
             texts[language].accessoryBattery,
             texts[language].menuBarSystemMonitor,
-            texts[language].weatherShow,
             texts[language].menuBarNotifications,
             texts[language].menuBarAllDisplays,
             texts[language].menuBarDimInactive,
@@ -1060,7 +1016,6 @@ test("retired Windows status-item overrides expose no controls and create no sav
         const island = fixture("island", {
           language,
           menuBarMusic: true,
-          aiUsage: true,
           menuBarSearch: old,
           menuBarTaskView: old,
           menuBarWidgets: old,
@@ -1077,16 +1032,11 @@ test("retired Windows status-item overrides expose no controls and create no sav
             texts[language].menuBarIslandAiNotices,
             texts[language].menuBarIslandAiNoticesSound,
             texts[language].menuBarShelf,
-            texts[language].menuBarUsageSeparate,
             texts[language].islandHoverExpand,
             texts[language].musicVisualizer,
             texts[language].menuBarIslandMerged,
             texts[language].menuBarIslandCoverTint,
             texts[language].menuBarIslandDarkPopups,
-            texts[language].menuBarUsagePercent,
-            texts[language].menuBarUsageWeekly,
-            texts[language].aiUsageBackground,
-            texts[language].menuBarUsageManualSpacing,
           ],
         );
         view.fire(32);
@@ -1131,18 +1081,16 @@ test("the Island section explains what it needs instead of going blank", () => {
   for (const language of Object.keys(texts))
     for (const menuBar of [false, true])
       for (const menuBarMusic of [false, true])
-        for (const aiUsage of [false, true])
-          for (const menuBarIslandStyle of ["notch", "bubble"]) {
+        for (const menuBarIslandStyle of ["notch", "bubble"]) {
             const t = texts[language];
             const view = fixture("island", {
               language,
               menuBar,
               menuBarMusic,
-              aiUsage,
               menuBarIslandStyle,
             });
             const nodes = [...elements(view.body())];
-            const shown = menuBar && (menuBarMusic || aiUsage);
+            const shown = menuBar && menuBarMusic;
             assert.equal(
               nodes.some((node) => node.props.children === t.islandNeeds),
               !shown,
@@ -1172,278 +1120,6 @@ test("the Island section explains what it needs instead of going blank", () => {
           }
 });
 
-test("the AI usage controls show only where they apply, with or without the island", () => {
-  const t = texts.en;
-  for (const menuBar of [false, true])
-    for (const aiUsage of [false, true])
-      for (const menuBarIsland of [false, true])
-        for (const menuBarUsageSeparate of [false, true])
-          for (const menuBarUsageGrouping of ["together", "capsules"])
-            for (const menuBarUsageGauge of ["classic", "ring", "border"]) {
-              const config = {
-                menuBar,
-                aiUsage,
-                menuBarMusic: true,
-                menuBarIsland,
-                menuBarUsageSeparate,
-                menuBarUsageGrouping,
-                menuBarUsageGauge,
-              };
-              const state = JSON.stringify(config);
-              const view = fixture("island", config);
-              const nodes = [...elements(view.body())];
-              const row = (label) =>
-                nodes.find(
-                  (node) => node.props.label === label && "open" in node.props,
-                );
-              const open = (label) => Boolean(row(label)?.props.open);
-              const available = menuBar && aiUsage;
-              const separate = available && menuBarUsageSeparate;
-              const islandShown = menuBar && menuBarIsland;
-              assert.equal(open(t.menuBarUsageSeparate), available, state);
-              assert.equal(open(t.menuBarUsagePosition), separate, state);
-              assert.equal(open(t.menuBarUsageGrouping), separate, state);
-              assert.equal(
-                open(t.menuBarUsageGauge),
-                available && (separate || islandShown),
-                state,
-              );
-              assert.equal(
-                nodes.some((node) => node.props.title === t.appearance),
-                islandShown || separate,
-                state,
-              );
-              if (open(t.menuBarUsageGauge)) {
-                const gauge = nodes.find(
-                  (node) =>
-                    node.props.label === t.menuBarUsageGauge &&
-                    "options" in node.props,
-                );
-                const border = separate && menuBarUsageGrouping === "capsules";
-                assert.deepEqual(
-                  gauge.props.options.map((option) => option.value),
-                  border ? ["classic", "ring", "border"] : ["classic", "ring"],
-                  state,
-                );
-                assert.equal(
-                  gauge.props.value,
-                  menuBarUsageGauge === "border" && !border
-                    ? "classic"
-                    : menuBarUsageGauge,
-                  state,
-                );
-              }
-              assert.deepEqual(view.calls, [], state);
-            }
-});
-
-test("the AI usage choices start separate off, on the right, together and classic, and each saves only itself", async () => {
-  const t = texts.en;
-  const view = fixture("island", {
-    aiUsage: true,
-    menuBarUsagePosition: "auto",
-  });
-  const unmount = await view.mount();
-  try {
-    const control = (label) =>
-      [...elements(view.body())].find(
-        (node) =>
-          node.props.label === label &&
-          typeof node.props.onChange === "function",
-      );
-    const change = async (label, value, patch) => {
-      view.change(label, value);
-      view.fire(32);
-      await settle();
-      assert.deepEqual(view.calls.at(-1), patch);
-    };
-    assert.equal(control(t.menuBarUsageSeparate).props.checked, false);
-    assert.equal(control(t.menuBarUsageGauge).props.value, "classic");
-    await change(t.menuBarUsageSeparate, true, { menuBarUsageSeparate: true });
-    assert.equal(control(t.menuBarUsagePosition).props.value, "right");
-    assert.equal(control(t.menuBarUsageGrouping).props.value, "together");
-    await change(t.menuBarUsagePosition, "left", {
-      menuBarUsagePosition: "left",
-    });
-    await change(t.menuBarUsageGrouping, "capsules", {
-      menuBarUsageGrouping: "capsules",
-    });
-    await change(t.menuBarUsageGauge, "border", {
-      menuBarUsageGauge: "border",
-    });
-    const html = renderToStaticMarkup(view.body());
-    assert.equal(
-      (html.match(/class="gauge-rim"/g) ?? []).length,
-      1,
-      "only the border preview draws a rim",
-    );
-    // Back in one capsule the border no longer applies, but stays saved.
-    await change(t.menuBarUsageGrouping, "together", {
-      menuBarUsageGrouping: "together",
-    });
-    assert.equal(control(t.menuBarUsageGauge).props.value, "classic");
-    await change(t.menuBarUsageGrouping, "capsules", {
-      menuBarUsageGrouping: "capsules",
-    });
-    assert.equal(control(t.menuBarUsageGauge).props.value, "border");
-  } finally {
-    unmount();
-  }
-});
-
-test("percentage design previews match the dock order and shape in notch and capsule modes", () => {
-  const snippet = (html, gauge) => {
-    const start = html.indexOf(`data-gauge="${gauge}"`);
-    assert.notEqual(start, -1, `missing preview for ${gauge}`);
-    const end = html.indexOf("</span></span>", start);
-    return html.slice(start, end);
-  };
-  const notchHtml = renderToStaticMarkup(
-    fixture("island", {
-      menuBar: true,
-      aiUsage: true,
-      menuBarIsland: true,
-      menuBarIslandStyle: "notch",
-      menuBarUsageSeparate: false,
-    }).body(),
-  );
-  const notchClassic = snippet(notchHtml, "classic");
-  assert.match(
-    notchHtml,
-    /class="island-notch gauge-notch" data-gauge="classic"/,
-  );
-  assert.ok(
-    notchClassic.indexOf("<img ") < notchClassic.indexOf("<b>40%</b>") &&
-      notchClassic.indexOf("<b>40%</b>") <
-        notchClassic.indexOf('class="bar-ring"'),
-    "notch classic shows logo, percentage, then ring",
-  );
-  const notchRing = snippet(notchHtml, "ring");
-  assert.match(notchHtml, /class="island-notch gauge-notch" data-gauge="ring"/);
-  assert.equal(notchRing.includes("<img "), false, "ring omits provider logo");
-  assert.ok(
-    notchRing.indexOf('class="bar-ring"') < notchRing.indexOf("<b>40%</b>"),
-    "ring shows circle before percentage, matching the dock",
-  );
-
-  for (const config of [
-    {
-      menuBar: true,
-      aiUsage: true,
-      menuBarIsland: true,
-      menuBarIslandStyle: "bubble",
-      menuBarUsageSeparate: false,
-    },
-    {
-      menuBar: true,
-      aiUsage: true,
-      menuBarIsland: true,
-      menuBarIslandStyle: "notch",
-      menuBarUsageSeparate: true,
-      menuBarUsageGrouping: "capsules",
-    },
-  ]) {
-    const html = renderToStaticMarkup(fixture("island", config).body());
-    const classic = snippet(html, "classic");
-    assert.match(
-      html,
-      /class="island-bubble gauge-capsule" data-gauge="classic"/,
-    );
-    assert.equal(
-      classic.includes('class="bar-ring"'),
-      false,
-      "capsule classic omits the ring",
-    );
-    assert.ok(
-      classic.indexOf("<img ") < classic.indexOf("<b>40%</b>"),
-      "capsule classic shows logo then percentage",
-    );
-    const ring = snippet(html, "ring");
-    assert.equal(
-      ring.includes("<img "),
-      false,
-      "capsule ring omits provider logo",
-    );
-    assert.ok(
-      ring.indexOf('class="bar-ring"') < ring.indexOf("<b>40%</b>"),
-      "capsule ring shows circle before percentage",
-    );
-  }
-});
-
-test("the AI spacing sliders show only when adjusted by hand, and each choice saves only itself", async () => {
-  const t = texts.en;
-  const sliders = [t.menuBarUsageSpacing, t.menuBarUsageInnerSpacing];
-  const open = (view, label) =>
-    Boolean(
-      [...elements(view.body())].find(
-        (node) => node.props.label === label && "open" in node.props,
-      )?.props.open,
-    );
-  for (const menuBar of [false, true])
-    for (const aiUsage of [false, true])
-      for (const menuBarIsland of [false, true])
-        for (const menuBarUsageSeparate of [false, true])
-          for (const menuBarUsageManualSpacing of [false, true]) {
-            const config = {
-              menuBar,
-              aiUsage,
-              menuBarMusic: true,
-              menuBarIsland,
-              menuBarUsageSeparate,
-              menuBarUsageManualSpacing,
-            };
-            const state = JSON.stringify(config);
-            const view = fixture("island", config);
-            const shown =
-              menuBar && aiUsage && (menuBarUsageSeparate || menuBarIsland);
-            assert.equal(open(view, t.menuBarUsageManualSpacing), shown, state);
-            for (const label of sliders)
-              assert.equal(
-                open(view, label),
-                shown && menuBarUsageManualSpacing,
-                state,
-              );
-          }
-  const view = fixture("island", { aiUsage: true });
-  const unmount = await view.mount();
-  try {
-    const control = (label) =>
-      [...elements(view.body())].find(
-        (node) =>
-          node.props.label === label &&
-          typeof node.props.onChange === "function",
-      );
-    const change = async (label, value, patch) => {
-      view.change(label, value);
-      view.fire(32);
-      await settle();
-      assert.deepEqual(view.calls.at(-1), patch);
-    };
-    assert.equal(control(t.menuBarUsageManualSpacing).props.checked, false);
-    await change(t.menuBarUsageManualSpacing, true, {
-      menuBarUsageManualSpacing: true,
-    });
-    for (const [label, value, min, max] of [
-      [t.menuBarUsageSpacing, 16, 0, 48],
-      [t.menuBarUsageInnerSpacing, 6, 0, 24],
-    ]) {
-      const { props } = control(label);
-      assert.deepEqual(
-        [props.value, props.min, props.max],
-        [value, min, max],
-        label,
-      );
-    }
-    await change(t.menuBarUsageSpacing, 48, { menuBarUsageSpacing: 48 });
-    await change(t.menuBarUsageInnerSpacing, 0, {
-      menuBarUsageInnerSpacing: 0,
-    });
-  } finally {
-    unmount();
-  }
-});
-
 test("the player design and the merged island show only where they apply, and each saves only itself", async () => {
   const t = texts.en;
   const row = (view, label) =>
@@ -1452,24 +1128,18 @@ test("the player design and the merged island show only where they apply, and ea
     );
   for (const menuBar of [false, true])
     for (const menuBarMusic of [false, true])
-      for (const aiUsage of [false, true])
-        for (const menuBarIsland of [false, true])
-          for (const menuBarUsageSeparate of [false, true])
-            for (const menuBarIslandStyle of [undefined, "notch", "bubble"]) {
+      for (const menuBarIsland of [false, true])
+        for (const menuBarIslandStyle of [undefined, "notch", "bubble"]) {
               const config = {
                 menuBar,
                 menuBarMusic,
-                aiUsage,
                 menuBarIsland,
-                menuBarUsageSeparate,
                 menuBarIslandStyle,
               };
               const state = JSON.stringify(config);
               const view = fixture("island", config);
               const player = menuBar && menuBarMusic && menuBarIsland;
-              const islandShown =
-                menuBar && (menuBarMusic || aiUsage) && menuBarIsland;
-              const usageSeparate = menuBar && aiUsage && menuBarUsageSeparate;
+              const islandShown = menuBar && menuBarMusic && menuBarIsland;
               assert.equal(
                 Boolean(row(view, t.menuBarPlayerStyle)?.props.open),
                 player,
@@ -1482,11 +1152,11 @@ test("the player design and the merged island show only where they apply, and ea
               );
               assert.equal(
                 Boolean(row(view, t.menuBarIslandDarkPopups)?.props.open),
-                islandShown || usageSeparate,
+                islandShown,
                 state,
               );
             }
-  const view = fixture("island", { menuBarMusic: true, aiUsage: true });
+  const view = fixture("island", { menuBarMusic: true });
   const unmount = await view.mount();
   try {
     const control = (label) =>
@@ -2076,37 +1746,6 @@ test("menu bar visibility is one choice of three, like the dock's", async () => 
   }
 });
 
-test("the menu bar's weather saves its own choice, and keeps the place when the Dock's card goes", async () => {
-  const bar = fixture("menubar", { weather: false });
-  const close = await bar.mount();
-  try {
-    bar.change(texts.en.weatherShow, true);
-    bar.fire(32);
-    await settle();
-    assert.deepEqual(bar.calls, [{ menuBarWeather: true }]);
-  } finally {
-    close();
-  }
-  const view = fixture("weather", {
-    menuBar: true,
-    menuBarWeather: true,
-    weather: true,
-    weatherLocationMode: "city",
-  });
-  const unmount = await view.mount();
-  try {
-    view.change(texts.en.weatherShow, false);
-    assert.deepEqual(view.calls, [{ weather: false }]);
-    const location = [...elements(view.body())].find(
-      (node) =>
-        node.props.label === texts.en.weatherLocation && "open" in node.props,
-    );
-    assert.equal(location.props.open, true);
-  } finally {
-    unmount();
-  }
-});
-
 test("continuous slider movement reaches the Dock before dragging stops", async () => {
   const view = fixture("dock");
   const unmount = await view.mount();
@@ -2176,13 +1815,13 @@ test("a queued newer choice wins over an earlier failed write", async () => {
     view.fire(32);
     await settle();
     view.change(texts.en.menuBarMusic, true);
-    view.change(texts.en.aiUsage, false);
+    view.change(texts.en.menuBarNotifications, false);
     view.fire(32);
     rejectFirst(new Error("disk busy"));
     await settle();
     assert.deepEqual(view.calls, [
       { menuBarMusic: false },
-      { menuBarMusic: true, aiUsage: false },
+      { menuBarMusic: true, menuBarNotifications: false },
     ]);
     assert.equal(await view.close(), false);
     assert.equal(
@@ -2937,458 +2576,6 @@ test("native WebView2 accelerator events record Alt+Space, reject invalid keys, 
   }
 });
 
-test("weather navigation reaches its controls in new and already open Settings without enabling a disabled preference", async () => {
-  for (const initial of [false, true]) {
-    const view = fixture("appearance", { weather: false }, undefined, {
-      settingsTarget: initial ? "weather" : null,
-    });
-    const unmount = await view.mount();
-    try {
-      if (!initial) await view.weatherTarget();
-      const html = renderToStaticMarkup(view.body());
-      assert.ok(html.includes('id="weather-settings"'));
-      assert.ok(html.includes(texts.en.weatherShow));
-      assert.deepEqual(view.calls, []);
-    } finally {
-      unmount();
-    }
-  }
-});
-
-test("weather temperature dropdown saves only the unit without location or network calls", async () => {
-  for (const language of Object.keys(texts)) {
-    const view = fixture("weather", {
-      language,
-      weather: true,
-      weatherLocationMode: "city",
-    });
-    const unmount = await view.mount();
-    try {
-      const picker = [...elements(view.body())].find(
-        (node) =>
-          node.props.label === texts[language].weatherTemperatureUnit &&
-          "options" in node.props,
-      );
-      assert.equal(picker.props.value, "celsius");
-      assert.deepEqual(
-        picker.props.options.map((o) => o.value),
-        ["celsius", "fahrenheit"],
-      );
-      assert.match(renderToStaticMarkup(picker), /<select /);
-      view.change(texts[language].weatherTemperatureUnit, "fahrenheit");
-      assert.deepEqual(view.calls, [{ weatherTemperatureUnit: "fahrenheit" }]);
-      assert.equal(
-        [...elements(view.body())].find(
-          (node) =>
-            node.props.label === texts[language].weatherTemperatureUnit &&
-            "options" in node.props,
-        ).props.value,
-        "fahrenheit",
-      );
-      assert.deepEqual(view.weatherCalls, []);
-      assert.equal(view.timers.size, 0);
-    } finally {
-      unmount();
-    }
-  }
-});
-
-test("enabled-by-default weather obtains its first automatic fix once without timers", async () => {
-  const fix = {
-    latitudeE2: -1363,
-    longitudeE2: -7288,
-    updatedAt: Math.floor(Date.now() / 1000),
-  };
-  const city = {
-    label: "Abancay",
-    latitudeE2: fix.latitudeE2,
-    longitudeE2: fix.longitudeE2,
-  };
-  const view = fixture("weather", { weather: true }, undefined, {
-    locateWeather: async () => ({ ...fix, city }),
-  });
-  const unmount = await view.mount();
-  try {
-    assert.deepEqual(view.weatherCalls, ["locate"]);
-    assert.deepEqual(view.calls, [
-      { weatherLocation: fix, weatherAutoCity: city },
-    ]);
-    assert.equal(view.timers.size, 0);
-  } finally {
-    unmount();
-  }
-});
-
-test("weather waits for a foreground window before requesting its first location", async () => {
-  const previousDocument = globalThis.document;
-  let focused = false;
-  globalThis.document = { hasFocus: () => focused };
-  const fix = {
-    latitudeE2: -1363,
-    longitudeE2: -7288,
-    updatedAt: Math.floor(Date.now() / 1000),
-  };
-  const view = fixture("weather", { weather: true }, undefined, {
-    locateWeather: async () => fix,
-  });
-  const unmount = await view.mount();
-  try {
-    assert.deepEqual(view.weatherCalls, []);
-    focused = true;
-    await view.focus();
-    await view.focus();
-    assert.deepEqual(view.weatherCalls, ["locate"]);
-    assert.deepEqual(view.calls, [
-      { weatherLocation: fix, weatherAutoCity: null },
-    ]);
-    assert.equal(view.timers.size, 0);
-  } finally {
-    unmount();
-    if (previousDocument === undefined) delete globalThis.document;
-    else globalThis.document = previousDocument;
-  }
-});
-
-test("a location read blocked by initial focus retries on focus but never repeats denied consent", async () => {
-  let attempts = 0;
-  const view = fixture("weather", { weather: true }, undefined, {
-    locateWeather: async () => {
-      throw ++attempts === 1 ? "focus" : "denied";
-    },
-  });
-  const unmount = await view.mount();
-  try {
-    assert.deepEqual(view.weatherCalls, ["locate"]);
-    await view.focus();
-    assert.deepEqual(view.weatherCalls, ["locate", "locate"]);
-    await view.focus();
-    assert.equal(attempts, 2);
-    assert.equal(view.timers.size, 0);
-    assert.ok(
-      renderToStaticMarkup(view.body()).includes(texts.en.weatherDenied),
-    );
-  } finally {
-    unmount();
-  }
-});
-
-test("disabled weather ignores a late location after disabling", async () => {
-  let resolve;
-  const view = fixture("weather", {}, undefined, {
-    locateWeather: () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
-  });
-  const unmount = await view.mount();
-  try {
-    assert.deepEqual(view.weatherCalls, []);
-    assert.equal(view.timers.size, 0);
-    view.change(texts.en.weatherShow, true);
-    assert.deepEqual(view.weatherCalls, ["locate"]);
-    view.change(texts.en.weatherShow, false);
-    resolve({ latitudeE2: 3872, longitudeE2: -914, updatedAt: 123 });
-    await settle();
-    assert.deepEqual(view.calls, [
-      { weather: true },
-      { weather: false, weatherLocation: null, weatherAutoCity: null },
-    ]);
-    assert.deepEqual(view.weatherCalls, ["locate", "cancel"]);
-  } finally {
-    unmount();
-  }
-});
-
-test("quick weather off/on serializes location prompts and keeps only the latest fix", async () => {
-  const resolvers = [];
-  const view = fixture("weather", {}, undefined, {
-    locateWeather: () => new Promise((done) => resolvers.push(done)),
-  });
-  const unmount = await view.mount();
-  try {
-    view.change(texts.en.weatherShow, true);
-    view.change(texts.en.weatherShow, false);
-    view.change(texts.en.weatherShow, true);
-    assert.equal(resolvers.length, 1);
-    resolvers[0]({ latitudeE2: 100, longitudeE2: 100, updatedAt: 123 });
-    await settle();
-    assert.equal(resolvers.length, 2);
-    const latest = {
-      latitudeE2: 3872,
-      longitudeE2: -914,
-      updatedAt: Math.floor(Date.now() / 1000),
-    };
-    resolvers[1](latest);
-    await settle();
-    assert.deepEqual(view.calls.at(-1), {
-      weatherLocation: latest,
-      weatherAutoCity: null,
-    });
-    assert.ok(
-      !view.calls.some((patch) => patch.weatherLocation?.latitudeE2 === 100),
-    );
-  } finally {
-    unmount();
-  }
-});
-
-test("weather permission denial has recovery controls and never invents a location", async () => {
-  const view = fixture("weather", {}, undefined, {
-    locateWeather: async () => {
-      throw "denied";
-    },
-  });
-  const unmount = await view.mount();
-  try {
-    view.change(texts.en.weatherShow, true);
-    await settle();
-    assert.deepEqual(view.calls.at(-1), {
-      weatherLocation: null,
-      weatherAutoCity: null,
-    });
-    const html = renderToStaticMarkup(view.body());
-    assert.ok(html.includes(texts.en.weatherDenied));
-    view.button(texts.en.weatherLocationPrivacy);
-    await settle();
-    assert.deepEqual(view.weatherCalls, ["locate", "privacy"]);
-    assert.equal(view.timers.size, 0);
-  } finally {
-    unmount();
-  }
-});
-
-test("fresh weather locations are reused and old fixes refresh only while Settings is open", async () => {
-  const now = Math.floor(Date.now() / 1000);
-  for (const age of [0, 7 * 3600]) {
-    const location = {
-      latitudeE2: 3872,
-      longitudeE2: -914,
-      updatedAt: now - age,
-    };
-    const view = fixture(
-      "weather",
-      {
-        weather: true,
-        weatherLocation: location,
-        weatherAutoCity: {
-          label: "Lisboa",
-          latitudeE2: 3872,
-          longitudeE2: -914,
-        },
-      },
-      undefined,
-      { locateWeather: async () => ({ ...location, updatedAt: now }) },
-    );
-    const unmount = await view.mount();
-    try {
-      assert.deepEqual(view.weatherCalls, age ? ["locate"] : []);
-      assert.equal(view.timers.size, 0);
-    } finally {
-      unmount();
-    }
-  }
-});
-
-test("manual weather searches only on submit, saves a city and reuses the automatic fix", async () => {
-  const city = { label: "Lima, Perú", latitudeE2: -1205, longitudeE2: -7704 };
-  const fix = {
-    latitudeE2: 3872,
-    longitudeE2: -914,
-    updatedAt: Math.floor(Date.now() / 1000),
-  };
-  let finish;
-  const view = fixture(
-    "weather",
-    { weather: true, weatherLocationMode: "city", weatherLocation: fix },
-    undefined,
-    {
-      searchCities: () =>
-        new Promise((done) => {
-          finish = done;
-        }),
-    },
-  );
-  const unmount = await view.mount();
-  try {
-    assert.deepEqual(view.weatherCalls, []);
-    view.input(texts.en.weatherCity, "Lima");
-    assert.deepEqual(view.weatherCalls, [], "typing must never perform HTTP");
-    view.submit();
-    view.submit();
-    assert.deepEqual(view.weatherCalls, [{ search: "Lima", language: "en" }]);
-    finish([city]);
-    await settle();
-    view.button(city.label);
-    assert.deepEqual(view.calls.at(-1), { weatherCity: city });
-    view.change(texts.en.weatherLocation, "auto");
-    assert.deepEqual(view.calls.at(-1), { weatherLocationMode: "auto" });
-    assert.equal(
-      view.weatherCalls.length,
-      1,
-      "fresh automatic fix needs no new permission request",
-    );
-    assert.equal(view.timers.size, 0);
-  } finally {
-    unmount();
-  }
-});
-
-test("changing weather mode ignores late Windows fixes and city search responses", async () => {
-  let locate, search;
-  const view = fixture("weather", {}, undefined, {
-    locateWeather: () =>
-      new Promise((done) => {
-        locate = done;
-      }),
-    searchCities: () =>
-      new Promise((done) => {
-        search = done;
-      }),
-  });
-  const unmount = await view.mount();
-  try {
-    view.change(texts.en.weatherShow, true);
-    view.change(texts.en.weatherLocation, "city");
-    locate({ latitudeE2: 100, longitudeE2: 100, updatedAt: 123 });
-    await settle();
-    assert.ok(!view.calls.some((patch) => patch.weatherLocation));
-    view.input(texts.en.weatherCity, "Paris");
-    view.submit();
-    view.change(texts.en.weatherShow, false);
-    search([{ label: "Paris, France", latitudeE2: 4886, longitudeE2: 235 }]);
-    await settle();
-    assert.ok(!renderToStaticMarkup(view.body()).includes("Paris, France"));
-    assert.ok(!view.calls.some((patch) => patch.weatherCity));
-    assert.equal(view.timers.size, 0);
-  } finally {
-    unmount();
-  }
-});
-
-test("city search shows empty results, ignores edited queries and stays off on mount", async () => {
-  let resolve;
-  const view = fixture(
-    "weather",
-    { weather: true, weatherLocationMode: "city" },
-    undefined,
-    {
-      searchCities: () =>
-        new Promise((done) => {
-          resolve = done;
-        }),
-    },
-  );
-  const unmount = await view.mount();
-  try {
-    view.input(texts.en.weatherCity, "A");
-    view.submit();
-    assert.deepEqual(view.weatherCalls, []);
-    view.input(texts.en.weatherCity, "Paris");
-    view.submit();
-    view.input(texts.en.weatherCity, "Lima");
-    resolve([{ label: "Paris, France", latitudeE2: 4886, longitudeE2: 235 }]);
-    await settle();
-    assert.ok(!renderToStaticMarkup(view.body()).includes("Paris, France"));
-    view.submit();
-    resolve([]);
-    await settle();
-    assert.ok(
-      renderToStaticMarkup(view.body()).includes(texts.en.weatherNoCities),
-    );
-  } finally {
-    unmount();
-  }
-});
-
-test("city search can retry after a network failure without changing the saved city", async () => {
-  const saved = { label: "Lima, Perú", latitudeE2: -1205, longitudeE2: -7704 };
-  let attempts = 0;
-  const view = fixture(
-    "weather",
-    { weather: true, weatherLocationMode: "city", weatherCity: saved },
-    undefined,
-    {
-      searchCities: async () => {
-        if (++attempts === 1) throw "unavailable";
-        return [];
-      },
-    },
-  );
-  const unmount = await view.mount();
-  try {
-    view.input(texts.en.weatherCity, "Paris");
-    view.submit();
-    await settle();
-    assert.ok(
-      renderToStaticMarkup(view.body()).includes(texts.en.weatherSearchError),
-    );
-    view.submit();
-    await settle();
-    assert.equal(attempts, 2);
-    assert.ok(
-      renderToStaticMarkup(view.body()).includes(texts.en.weatherNoCities),
-    );
-    assert.deepEqual(view.calls, []);
-  } finally {
-    unmount();
-  }
-});
-
-test("automatic weather saves and displays the resolved city without the removed helper/footer", async () => {
-  const city = { label: "Lima", latitudeE2: -1205, longitudeE2: -7704 };
-  const fix = {
-    latitudeE2: city.latitudeE2,
-    longitudeE2: city.longitudeE2,
-    updatedAt: Math.floor(Date.now() / 1000),
-  };
-  const view = fixture("weather", {}, undefined, {
-    locateWeather: async () => ({ ...fix, city }),
-  });
-  const unmount = await view.mount();
-  try {
-    view.change(texts.en.weatherShow, true);
-    await settle();
-    assert.deepEqual(view.calls.at(-1), {
-      weatherLocation: fix,
-      weatherAutoCity: city,
-    });
-    const html = renderToStaticMarkup(view.body());
-    assert.ok(html.includes("Lima"));
-    assert.ok(!html.includes(texts.en.weatherLocationSaved));
-    assert.ok(!html.includes(texts.en.weatherAttribution));
-    assert.equal(view.timers.size, 0);
-  } finally {
-    unmount();
-  }
-});
-
-test("old automatic fixes without city names are resolved once and failures keep valid weather", async () => {
-  const fix = {
-    latitudeE2: 3872,
-    longitudeE2: -914,
-    updatedAt: Math.floor(Date.now() / 1000),
-  };
-  const view = fixture(
-    "weather",
-    { weather: true, weatherLocation: fix },
-    undefined,
-    { locateWeather: async () => ({ ...fix, city: null }) },
-  );
-  const unmount = await view.mount();
-  try {
-    assert.deepEqual(view.weatherCalls, ["locate"]);
-    assert.deepEqual(view.calls.at(-1), {
-      weatherLocation: fix,
-      weatherAutoCity: null,
-    });
-    view.render();
-    assert.equal(view.weatherCalls.length, 1);
-    assert.equal(view.timers.size, 0);
-  } finally {
-    unmount();
-  }
-});
-
 test("display app scope is a Dock dropdown independent of mirror and workspace preferences", async () => {
   const view = fixture("dock", {
     dockApps: undefined,
@@ -3832,28 +3019,9 @@ test("segmented radios and outer window clip prevent focus-scrolling the sidebar
   );
 });
 
-test("dock usage card is off by default and does not touch the menu bar's own usage", async () => {
-  const view = fixture("dock", { menuBar: false, aiUsage: false });
-  const cleanup = await view.mount();
-  try {
-    view.change(texts.en.dockUsage, true);
-    view.fire(32);
-    await settle();
-    assert.deepEqual(view.calls, [{ dockUsage: true }]);
-    const notices = [...elements(view.body())].find(
-      (node) =>
-        node.props.label === texts.en.menuBarIslandAiNotices &&
-        "open" in node.props,
-    );
-    assert.equal(notices.props.open, true);
-  } finally {
-    cleanup();
-  }
-});
-
 test("the notice sound is off by default and keeps its choice while the notices are off", async () => {
   const t = texts.en;
-  for (const [section, base] of [["island", { menuBar: true }], ["dock", { menuBar: false, dockUsage: true }]]) {
+  for (const [section, base] of [["island", { menuBar: true }]]) {
     const view = fixture(section, base);
     const cleanup = await view.mount();
     const find = (label, key) => [...elements(view.body())].find((node) => node.props.label === label && key in node.props).props[key];
@@ -4040,16 +3208,14 @@ test("the Dock's phrase shows in the cards preview only when there is one", () =
 
 test("every Dock card is drawn beside its switch, even while all are off", () => {
   const html = renderToStaticMarkup(
-    fixture("dock", { weather: false, quotes: [] }).body(),
+    fixture("dock", { quotes: [] }).body(),
   );
   const rows = html.split('class="dock-card-icon"').slice(1);
   assert.deepEqual(
     rows.map((row) => row.match(/class="mini-([a-z]+)"/)[1]),
     [
       "clock",
-      "weather",
       "media",
-      "usage",
       "monitor",
       "shelf",
       "quote",
@@ -4309,40 +3475,3 @@ test("sidebar feature spotlight guides users to new features, supports minimalis
   }
 });
 
-test("aiUsageBackground is off by default and persists from Island and Dock usage controls", async () => {
-  const island = fixture("island", {
-    menuBar: true,
-    aiUsage: true,
-    aiUsageBackground: false,
-  });
-  const unmountIsland = await island.mount();
-  try {
-    const toggle = [...elements(island.body())].find(
-      (node) =>
-        node.props?.label === texts.en.aiUsageBackground &&
-        "checked" in node.props,
-    );
-    assert.ok(toggle, "toggle is rendered in the Island AI usage card");
-    assert.equal(toggle.props.checked, false);
-    island.change(texts.en.aiUsageBackground, true);
-    island.fire(32);
-    await settle();
-    assert.deepEqual(island.calls, [{ aiUsageBackground: true }]);
-  } finally {
-    unmountIsland();
-  }
-
-  const dock = fixture("dock", {
-    dockUsage: true,
-    aiUsageBackground: false,
-  });
-  const unmountDock = await dock.mount();
-  try {
-    dock.change(texts.en.aiUsageBackground, true);
-    dock.fire(32);
-    await settle();
-    assert.deepEqual(dock.calls, [{ aiUsageBackground: true }]);
-  } finally {
-    unmountDock();
-  }
-});

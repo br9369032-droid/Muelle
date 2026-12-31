@@ -227,20 +227,6 @@ impl App {
         if config == self.config {
             return Ok(());
         }
-        if config.weather_temperature_unit != self.config.weather_temperature_unit
-            || config.weather_style != self.config.weather_style
-        {
-            let mut presentation = self.config.clone();
-            presentation.weather_temperature_unit = config.weather_temperature_unit;
-            presentation.weather_style = config.weather_style;
-            if presentation == config {
-                // Repaint cached weather only. Keep requests, deadlines, open
-                // selections, other popups and the companion untouched.
-                self.config = config;
-                self.sync_weather();
-                return Ok(());
-            }
-        }
         if super::desktop_date::only_date_changed(&self.config, &config) {
             self.config = config;
             self.desktop_date_changed();
@@ -312,8 +298,7 @@ impl App {
             // A hidden dock comes out of its new edge on every display.
             self.apply_edge_settings();
         }
-        // Updates may have been turned on or off, and the break reminder.
-        self.schedule_update();
+        // The break reminder may have been turned on or off.
         self.sync_break_timer();
         self.sync_taskband();
         if workspaces_changed {
@@ -402,10 +387,6 @@ impl App {
             window_tint: self.config.menu_bar_window_tint,
             island: self.config.menu_bar_island,
             island_position: self.config.menu_bar_island_position,
-            usage_separate: self.config.menu_bar_usage_separate,
-            usage_position: self.config.menu_bar_usage_position,
-            usage_grouping: self.config.menu_bar_usage_grouping,
-            usage_gauge: self.config.menu_bar_usage_gauge,
             player_style: self.config.menu_bar_player_style,
             icon_size: self.config.menu_bar_icon_size.clamp(12, 18),
             icon_spacing: self.config.menu_bar_icon_spacing.clamp(4, 32),
@@ -416,20 +397,6 @@ impl App {
             island_cover_tint: self.config.menu_bar_island_cover_tint,
             island_dark_popups: self.config.menu_bar_island_dark_popups,
             shelf: self.config.menu_bar_shelf,
-            // With the weekly limit or without percentages the usage changes
-            // width: size it by what it shows, with the usual spaces unless
-            // they were set by hand.
-            usage_spacing: if self.config.menu_bar_usage_manual_spacing {
-                Some((
-                    self.config.menu_bar_usage_spacing.min(48),
-                    self.config.menu_bar_usage_inner_spacing.min(24),
-                ))
-            } else {
-                (self.config.menu_bar_usage_weekly || !self.config.menu_bar_usage_percent)
-                    .then_some((16, 6))
-            },
-            usage_weekly: self.config.menu_bar_usage_weekly,
-            usage_percent: self.config.menu_bar_usage_percent,
         };
         // With nowhere left to drop files on, the shelf's copies go.
         if !self.config.shelf() {
@@ -439,7 +406,6 @@ impl App {
         // or updating the menu bar.
         self.sync_media_watch();
         self.sync_dock_status_watchers();
-        self.sync_usage_monitor();
         self.sync_shelf_listener();
         if !self.config.menu_bar {
             self.menubar = None;
@@ -464,11 +430,6 @@ impl App {
                 .menu_bar_music
                 .then(|| self.dock_media.watch.clone())
                 .flatten();
-            let bar_usage = self
-                .config
-                .ai_usage
-                .then(|| self.dock_usage.monitor.clone())
-                .flatten();
             bar.set_clock_target(self.config.menu_bar_clock_target.as_deref());
             let quotes = crate::quote::Quotes::in_menu_bar(&self.config);
             let focus = self
@@ -478,7 +439,6 @@ impl App {
                 .set_tray_order(&self.gfx, &self.config.tray_order())
                 .and_then(|()| bar.set_auto_hide(self.config.menu_bar_auto_hide))
                 .and_then(|()| bar.set_smart_hide(self.config.menu_bar_smart_hide))
-                .and_then(|()| bar.set_usage_monitor(&self.gfx, bar_usage))
                 .and_then(|()| bar.set_media_watch(&self.gfx, bar_media))
                 .and_then(|()| {
                     bar.set_local_music_state(
@@ -527,7 +487,7 @@ impl App {
         self.sync_menu_bar_displays();
         self.apply_edge_settings();
         self.sync_desktop_icons();
-        self.sync_weather();
+        self.sync_cards();
     }
 
     /// Copies of the menu bar on the other displays, when chosen; run again
@@ -645,9 +605,9 @@ mod dock_preferences_tests {
             ..previous.clone()
         };
         assert!(dock_geometry_only(&previous, &next));
-        next.weather = !previous.weather;
+        next.menu_bar_music = !previous.menu_bar_music;
         assert!(!dock_geometry_only(&previous, &next));
-        next.weather = previous.weather;
+        next.menu_bar_music = previous.menu_bar_music;
         next.menu_bar = !previous.menu_bar;
         assert!(!dock_geometry_only(&previous, &next));
         next.menu_bar = previous.menu_bar;

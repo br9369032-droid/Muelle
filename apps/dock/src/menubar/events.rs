@@ -25,7 +25,6 @@ use crate::{
     mascot,
     media::{self, Control as MediaControl, Track},
     strings,
-    usage::{ActiveProviders, Monitor as UsageMonitor, Snapshot},
 };
 
 use super::{
@@ -33,7 +32,7 @@ use super::{
     Look, MONITOR_EVERY_MS, MONITOR_FIRST_MS, MONITOR_TIMER, MenuBar, NETWORK_TIMER, OFFLINE_GRACE,
     SECONDS_TIMER, Status, TRACK_GAP, TRACK_GAP_TIMER, accessory_readings,
     controls::same_volume_indicator,
-    island::{available_panel, toggle_panel, usage_moment},
+    island::{available_panel, toggle_panel},
     status_tip,
 };
 
@@ -50,7 +49,7 @@ impl MenuBar {
             watch.arm();
         }
         // Only reread registry-backed indicators. This event must not trigger
-        // network/audio queries, provider scans or accessory discovery.
+        // network/audio queries or accessory discovery.
         self.status.buttons = status::taskbar_buttons();
         self.status.battery_percentage = status::battery_percentage_enabled();
         self.status.privacy = status::privacy();
@@ -90,8 +89,7 @@ impl MenuBar {
         self.refresh(gfx)
     }
 
-    /// Ordinary audio notifications do not requery network, registry, providers
-    /// or clock. Route changes rebind the optional peak meter and notify the
+    /// Ordinary audio notifications do not requery network, registry or clock. Route changes rebind the optional peak meter and notify the
     /// accessory worker, preserving USB readings and discovery rate limits.
     pub fn audio_changed(&mut self, gfx: &Gfx) -> Result<()> {
         let volume = self.audio.as_mut().and_then(AudioWatch::volume);
@@ -156,7 +154,7 @@ impl MenuBar {
             return Ok(());
         }
         // Availability, mute and speaker-glyph changes affect layout, but do
-        // not justify a new provider/process or system-status scan either.
+        // not justify a new process or system-status scan either.
         let Some(mut look) = self.look.clone() else {
             return self.refresh(gfx);
         };
@@ -368,11 +366,6 @@ impl MenuBar {
                         unsafe { TrackMouseEvent(&mut track)? };
                     }
                 }
-                IslandAction::Refresh => {
-                    if let Some(usage) = &self.usage {
-                        usage.refresh(true);
-                    }
-                }
                 IslandAction::Media(control) => {
                     self.library_search_focused = false;
                     if matches!(control, MediaControl::Previous | MediaControl::Next) {
@@ -426,10 +419,6 @@ impl MenuBar {
                         audio.toggle_mute()?;
                     }
                     return self.audio_changed(gfx);
-                }
-                IslandAction::ScrollUsage(direction) => {
-                    self.scroll_usage(f32::from(direction) * 72.0)?;
-                    return Ok(());
                 }
                 IslandAction::ToggleLibrary => {
                     self.library_open = !self.library_open;
@@ -550,7 +539,7 @@ impl MenuBar {
             }
             Some(Action::HiddenIcons) => launcher::toggle_hidden_icons(anchor),
             // Opened outside the app borrow.
-            Some(Action::InputLanguage | Action::Quote | Action::Weather) => {}
+            Some(Action::InputLanguage | Action::Quote) => {}
             // Windows' own pages list which apps use each device.
             Some(Action::Microphone) => {
                 let _ = launcher::open_from("ms-settings:privacy-microphone", origin);
@@ -600,25 +589,6 @@ impl MenuBar {
     /// Shows the circle pressed while its menu is open.
     pub fn set_system_menu(&mut self, gfx: &Gfx, open: bool) -> Result<()> {
         self.hold(gfx, Action::SystemMenu, open)
-    }
-
-    /// The weather, on screen, if `x`, `y` (window pixels) are on it.
-    pub fn weather_at(&self, x: f32, y: f32) -> Option<RECT> {
-        self.button_at(Action::Weather, x, y)
-    }
-
-    /// Where the weather is on screen, while the bar shows it.
-    pub fn weather_button(&self) -> Option<RECT> {
-        let (left, ..) = self
-            .zones
-            .iter()
-            .find(|(_, _, action)| *action == Action::Weather)?;
-        self.weather_at(*left, 0.0)
-    }
-
-    /// Keeps the bar on screen while the forecast hangs from it.
-    pub fn set_weather_open(&mut self, gfx: &Gfx, open: bool) -> Result<()> {
-        self.hold(gfx, Action::Weather, open)
     }
 
     /// Whether `x`, `y` (window pixels) are on the notification bell button.
@@ -726,7 +696,6 @@ impl MenuBar {
         self.island_hits.iter().find_map(|hit| {
             let section = match hit.action {
                 IslandAction::Toggle(Island::Music) => IslandSection::Player,
-                IslandAction::Toggle(Island::Usage) => IslandSection::Usage,
                 _ => return None,
             };
             let (left, _, right, _) = hit.bounds;
@@ -775,29 +744,12 @@ impl MenuBar {
         let Some(monitor) = system::primary_monitor() else {
             return Ok(());
         };
-        // From the last scan of the running clients: scanning walks every
-        // process and runs on a worker (see `UsageMonitor::active`).
-        let active_providers = self
-            .usage
-            .as_deref()
-            .map_or_else(ActiveProviders::default, UsageMonitor::active_providers);
         let track = self.current_track();
         self.panel = available_panel(
             self.panel,
             track.is_some(),
-            active_providers.any(),
             self.status.volume.is_some(),
         );
-        if !active_providers.any() {
-            if let Some(usage) = &self.usage {
-                usage.mark_inactive();
-            }
-        } else if self.visible
-            && (!self.auto_hide || self.revealed)
-            && let Some(usage) = &self.usage
-        {
-            usage.refresh(false);
-        }
         let appearance = appearance::menu_bar();
         let input = system::input_language();
         let tint = self.window_color.filter(|_| self.widgets.window_tint);
@@ -812,7 +764,6 @@ impl MenuBar {
                     accessory_readings(&monitor.snapshot())
                 }),
             monitor: self.monitor_lines(),
-            weather: self.weather.as_ref().map(|(_, weather)| weather.clone()),
             language: strings::language(),
             screen: monitor.screen,
             scale: monitor.scale,
@@ -834,18 +785,8 @@ impl MenuBar {
             battery: system::battery(),
             status: self.status,
             widgets: self.widgets,
-            usage: self
-                .usage
-                .as_deref()
-                .map_or_else(Snapshot::default, UsageMonitor::snapshot),
-            usage_enabled: self.usage.is_some() && active_providers.any(),
-            active_providers,
             panel: self.panel,
             notice: self.notice.clone(),
-            usage_refreshing: self
-                .usage
-                .as_deref()
-                .is_some_and(UsageMonitor::is_refreshing),
             track,
             library: self
                 .media
@@ -1020,7 +961,6 @@ impl MenuBar {
         self.panel = available_panel(
             self.panel,
             look.track.is_some(),
-            look.usage_enabled,
             look.status.volume.is_some(),
         );
         look.panel = self.panel;
@@ -1062,12 +1002,9 @@ impl MenuBar {
 
     pub(super) fn apply_look(&mut self, gfx: &Gfx, mut look: Look) -> Result<()> {
         look.glass = super::effective_bar_glass(look.material, look.glass, self.backdrop_armed);
-        look.active_providers = look.usage.visible_providers(look.active_providers);
-        look.usage_enabled &= look.active_providers.any();
         self.panel = available_panel(
             look.panel,
             look.track.is_some(),
-            look.usage_enabled,
             look.status.volume.is_some(),
         );
         // The notice takes the popup's place while it is up.
@@ -1076,9 +1013,6 @@ impl MenuBar {
         }
         look.notice = self.notice.clone();
         look.panel = self.panel;
-        if look.panel != Some(Island::Usage) {
-            self.usage_scroll = 0.0;
-        }
         if look.panel != Some(Island::Music) {
             self.release_library_scroll(gfx, None)?;
             self.release_library_search(gfx, None)?;
@@ -1117,10 +1051,6 @@ impl MenuBar {
             self.sync_music_meter();
             return Ok(());
         }
-        let moment = self
-            .look
-            .as_ref()
-            .and_then(|old| usage_moment(&old.usage, &look.usage, &look.active_providers));
         self.build(gfx, &look)?;
         // A crowded bar can have no room even for a compact trigger. Do not
         // keep a ghost popup that reappears by itself when space returns.
@@ -1141,16 +1071,9 @@ impl MenuBar {
         self.sync_mirrors(gfx);
         self.sync_music_meter();
         self.progress_tick(gfx)?;
-        if let Some((provider, act)) = moment
-            && let Some(&(_, x)) = self.usage_anchors.iter().find(|(p, _)| *p == provider)
-        {
-            self.cue = Some((act, x));
-        }
         Ok(())
     }
 
-    /// A moment worth the crab, found by the last update: the act and the
-    /// screen x of the provider in the island. Taken once.
     /// The moment waiting for the mascot, with the point under the bar
     /// where it happens, or `None` when the bar does not show now.
     pub fn take_cue(&mut self) -> Option<(mascot::Act, Option<POINT>)> {

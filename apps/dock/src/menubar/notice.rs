@@ -16,11 +16,19 @@ use super::{
     paint::{add_rounded_box, add_visual, rgba},
 };
 use crate::{
+    assets::decode_png,
     claude::{self, Kind, Notice, Outlet},
     gfx::{Gfx, Ink},
     strings,
-    usage::{self, Provider},
 };
+
+/// Claude's mark, decoded once from the program itself.
+fn claude_logo() -> Option<&'static muelle_shell::icons::IconImage> {
+    static LOGO: std::sync::OnceLock<Option<muelle_shell::icons::IconImage>> =
+        std::sync::OnceLock::new();
+    LOGO.get_or_init(|| decode_png(include_bytes!("../../../../assets/usage/claude.png")))
+        .as_ref()
+}
 
 pub(crate) const POLL_MS: u32 = 300;
 
@@ -210,7 +218,7 @@ pub(crate) fn draw_notice_content(
     // One row: Claude's mark, what happened, where, and the button.
     let middle = px(21.0);
     let mut left = inset;
-    if let Some(logo) = usage::logo(Provider::Claude) {
+    if let Some(logo) = claude_logo() {
         let side = px(16.0);
         let brush = gfx.icon_brush(logo, side as u32)?;
         add_visual(

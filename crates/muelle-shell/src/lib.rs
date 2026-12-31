@@ -41,7 +41,6 @@ pub mod taskbar;
 pub mod tiles;
 pub mod tracker;
 pub mod tray_feed;
-pub mod updates;
 pub mod watch;
 pub mod winkey;
 pub mod worker_job;

@@ -70,18 +70,17 @@ pub(crate) fn height(shelf: &Snapshot) -> f32 {
     HEADER + body + note + INSET
 }
 
-/// Where the capsule `width` wide goes on the bar: beside the island or the
-/// AI capsules, else in the middle of the bar (`middle`), always inside
-/// `room` and clear of both. `None` when there is no such place.
+/// Where the capsule `width` wide goes on the bar: beside the island, else
+/// in the middle of the bar (`middle`), always inside `room` and clear of
+/// the island. `None` when there is no such place.
 pub(super) fn badge_span(
     room: Span,
     middle: f32,
     island: Span,
-    usage: Span,
     width: f32,
     gap: f32,
 ) -> Option<Span> {
-    let taken = [island, usage];
+    let taken = [island];
     let after = |span: Span| Span {
         left: span.right + gap,
         right: span.right + gap + width,
@@ -94,7 +93,7 @@ pub(super) fn badge_span(
         left: (middle - width / 2.0).round(),
         right: (middle - width / 2.0).round() + width,
     };
-    let mut candidates = Vec::with_capacity(5);
+    let mut candidates = Vec::with_capacity(3);
     for span in taken.into_iter().filter(|span| span.width() > 0.0) {
         candidates.push(after(span));
         candidates.push(before(span));
@@ -379,7 +378,6 @@ impl MenuBar {
                 room,
                 width / 2.0,
                 self.triggers_span,
-                self.usage_span,
                 badge,
                 px(BADGE_GAP),
             ) {
@@ -745,53 +743,27 @@ mod tests {
     }
 
     #[test]
-    fn the_capsule_sits_beside_the_island_and_clear_of_the_ai_capsules() {
+    fn the_capsule_sits_beside_the_island() {
         let room = span(200.0, 1700.0);
         let none = Span::default();
         // Right after the notch.
         assert_eq!(
-            badge_span(room, 960.0, span(800.0, 1100.0), none, 50.0, 6.0),
+            badge_span(room, 960.0, span(800.0, 1100.0), 50.0, 6.0),
             Some(span(1106.0, 1156.0))
-        );
-        // AI capsules there: before the island instead.
-        assert_eq!(
-            badge_span(
-                room,
-                960.0,
-                span(800.0, 1100.0),
-                span(1108.0, 1300.0),
-                50.0,
-                6.0
-            ),
-            Some(span(744.0, 794.0))
         );
         // No island: in the middle of the bar.
         assert_eq!(
-            badge_span(room, 960.0, none, none, 50.0, 6.0),
+            badge_span(room, 960.0, none, 50.0, 6.0),
             Some(span(935.0, 985.0))
         );
         // An island against the right end: before it.
         assert_eq!(
-            badge_span(
-                span(200.0, 1100.0),
-                960.0,
-                span(900.0, 1100.0),
-                none,
-                50.0,
-                6.0
-            ),
+            badge_span(span(200.0, 1100.0), 960.0, span(900.0, 1100.0), 50.0, 6.0),
             Some(span(844.0, 894.0))
         );
         // No room anywhere.
         assert_eq!(
-            badge_span(
-                span(800.0, 1100.0),
-                960.0,
-                span(800.0, 1100.0),
-                none,
-                50.0,
-                6.0
-            ),
+            badge_span(span(800.0, 1100.0), 960.0, span(800.0, 1100.0), 50.0, 6.0),
             None
         );
     }

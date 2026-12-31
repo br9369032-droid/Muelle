@@ -8,13 +8,9 @@ import type {
   GenieSpeed,
   IslandStyle,
   PlayerStyle,
-  UsageGauge,
-  WeatherStyle,
   WindowPreviews,
 } from "./config";
 export { MascotPreview } from "./MascotPreview";
-import claudeLogo from "./assets/usage/claude.svg";
-import codexLogo from "./assets/usage/codex.svg";
 import downloadsIcon from "./assets/icons/downloads.webp";
 import explorerIcon from "./assets/icons/file-explorer.webp";
 import finderIcon from "./assets/icons/finder.webp";
@@ -141,11 +137,6 @@ const PATHS = {
       <circle cx="12" cy="12" r="10" />
       <ellipse cx="12" cy="12" rx="4" ry="10" />
       <path d="M2 12h20" />
-    </>
-  ),
-  updates: (
-    <>
-      <path d="M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m-5 0h5v5" />
     </>
   ),
   reset: (
@@ -394,8 +385,8 @@ function NowPlaying() {
   );
 }
 
-/** The notch hangs from the bar's top edge, curving into it; the bubbles
- * sit inside the bar, one for the music and one for the AI limits. */
+/** The notch hangs from the bar's top edge, curving into it; the bubble
+ * sits inside the bar, for the music. */
 export function IslandPreview({
   style,
   wallpaper,
@@ -422,10 +413,6 @@ export function IslandPreview({
         <span className="island-bubbles">
           <span className="island-bubble">
             <NowPlaying />
-          </span>
-          <span className="island-bubble">
-            <img src={claudeLogo} alt="" />
-            <b>40%</b>
           </span>
         </span>
       )}
@@ -497,99 +484,6 @@ export function PlayerStylePreview({
           </>
         ) : null}
       </span>
-    </span>
-  );
-}
-
-/** A quota's circle, filled as far as it is used. */
-function UsageRing({ used, color }: { used: number; color: string }) {
-  return (
-    <svg className="bar-ring" viewBox="0 0 20 20">
-      <circle
-        cx="10"
-        cy="10"
-        r="7.5"
-        fill="none"
-        stroke="currentColor"
-        strokeOpacity=".22"
-        strokeWidth="2.6"
-      />
-      <circle
-        cx="10"
-        cy="10"
-        r="7.5"
-        fill="none"
-        stroke={color}
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeDasharray={`${(used / 100) * 47.1} 47.1`}
-        transform="rotate(-90 10 10)"
-      />
-    </svg>
-  );
-}
-
-/** One AI's usage in the bar with each design of its percentage: in the notch,
- * classic shows logo, percentage and circle; in capsules, logo and percentage;
- * circle puts the circle before the percentage; border fills the rim. */
-export function UsageGaugePreview({
-  gauge,
-  notch = false,
-  wallpaper,
-}: {
-  gauge: UsageGauge;
-  notch?: boolean;
-  wallpaper: string | null;
-}) {
-  const inNotch = notch && gauge !== "border";
-  const content =
-    gauge === "ring" ? (
-      <>
-        <UsageRing used={40} color="#d97757" />
-        <b>40%</b>
-      </>
-    ) : (
-      <>
-        <img src={claudeLogo} alt="" />
-        <b>40%</b>
-        {inNotch ? <UsageRing used={40} color="#d97757" /> : null}
-      </>
-    );
-  return (
-    <span
-      className="preview-screen preview-gauge"
-      data-notch={inNotch ? "" : undefined}
-    >
-      {wallpaper ? (
-        <img className="preview-wallpaper" src={wallpaper} alt="" />
-      ) : null}
-      <MiniBar />
-      {inNotch ? (
-        <span className="island-notch gauge-notch" data-gauge={gauge}>
-          <svg viewBox="0 0 140 26" preserveAspectRatio="none">
-            <path d="M0 0h140c-7 0-9 3-9 8v8c0 6-4 10-10 10H19C13 26 9 22 9 16V8C9 3 7 0 0 0z" />
-          </svg>
-          <span className="island-content">{content}</span>
-        </span>
-      ) : (
-        <span className="island-bubble gauge-capsule" data-gauge={gauge}>
-          {gauge === "border" ? (
-            <svg className="gauge-rim" viewBox="0 0 52 19">
-              <rect x="1" y="1" width="50" height="17" rx="8.5" />
-              <rect
-                x="1"
-                y="1"
-                width="50"
-                height="17"
-                rx="8.5"
-                pathLength="100"
-                strokeDasharray="40 100"
-              />
-            </svg>
-          ) : null}
-          {content}
-        </span>
-      )}
     </span>
   );
 }
@@ -897,24 +791,6 @@ export function MusicTilePreview() {
   );
 }
 
-/** Two providers' limits with their own logos and rings, as the island shows them. */
-export function UsageTilePreview() {
-  return (
-    <BarStrip>
-      <span className="bar-item">
-        <img className="bar-logo" src={claudeLogo} alt="" />
-        <b>40%</b>
-        <UsageRing used={40} color="#d97757" />
-      </span>
-      <span className="bar-item">
-        <img className="bar-logo" src={codexLogo} alt="" />
-        <b>57%</b>
-        <UsageRing used={57} color="#7fb2ff" />
-      </span>
-    </BarStrip>
-  );
-}
-
 /** A mouse and headphones with their charge, as in the bar. */
 export function AccessoriesTilePreview() {
   return (
@@ -948,24 +824,6 @@ export function MonitorTilePreview() {
         <span>
           <b>↓</b> 3 KB/s
         </span>
-      </span>
-    </BarStrip>
-  );
-}
-
-/** The sun behind a cloud and the degrees, as in the bar. */
-export function WeatherTilePreview() {
-  return (
-    <BarStrip>
-      <span className="bar-item">
-        <svg className="bar-icon" viewBox="0 0 24 24">
-          <circle cx="9" cy="9" r="5" fill="#ffc21a" />
-          <path
-            d="M8 20a4 4 0 0 1 .4-8 5 5 0 0 1 9.4 1.2A3.5 3.5 0 0 1 17.5 20z"
-            fill="#fff"
-          />
-        </svg>
-        <b>21°</b>
       </span>
     </BarStrip>
   );
@@ -1118,9 +976,7 @@ export function dockWidgets(
 ): DockWidget[] {
   const all: DockWidget[] = [
     "clock",
-    "weather",
     "media",
-    "usage",
     "monitor",
     "shelf",
     "quote",
@@ -1137,61 +993,10 @@ export function dockWidgets(
   return order;
 }
 
-/** The weather card as the Dock draws it: on its blue sky or on the Dock's
- * glass, with the place and the conditions or, compact, the degrees alone. */
-function MiniWeather({
-  style,
-  compact = false,
-  degrees = "18°",
-}: {
-  style: WeatherStyle;
-  compact?: boolean;
-  degrees?: string;
-}) {
-  return (
-    <span
-      className="mini-weather"
-      data-style={style}
-      data-compact={compact ? "" : undefined}
-    >
-      {compact ? null : (
-        <span className="mini-weather-lines">
-          <i />
-          <i />
-        </span>
-      )}
-      <b>{degrees}</b>
-      <i className="mini-weather-sun" />
-    </span>
-  );
-}
-
-/** One style of the weather card, alone on a strip of the Dock's glass. */
-export function WeatherStylePreview({
-  style,
-  wallpaper,
-}: {
-  style: WeatherStyle;
-  wallpaper: string | null;
-}) {
-  return (
-    <span className="preview-screen preview-weather-style">
-      {wallpaper ? (
-        <img className="preview-wallpaper" src={wallpaper} alt="" />
-      ) : null}
-      <span className="clock-dock">
-        <MiniWeather style={style} />
-      </span>
-    </span>
-  );
-}
-
 /** Width of each mini card, for `DockCardsPreview` to fit them all. */
 const MINI_CARD_WIDTH: Record<DockWidget, number> = {
   clock: 66,
-  weather: 136,
   media: 140,
-  usage: 128,
   monitor: 146,
   shelf: 78,
   quote: 112,
@@ -1245,28 +1050,6 @@ const MINI_MEDIA = (
       <span className="mini-media-play" />
       <span className="mini-media-next" />
     </span>
-  </span>
-);
-
-const MINI_USAGE = (
-  <span className="mini-usage">
-    {(
-      [
-        [claudeLogo, 41],
-        [codexLogo, 78],
-      ] as const
-    ).map(([logo, used]) => (
-      <span key={logo} className="mini-usage-row">
-        <img src={logo} alt="" />
-        <span className="mini-usage-bar">
-          <i
-            data-high={used >= 75 ? "" : undefined}
-            style={{ width: `${used}%` }}
-          />
-        </span>
-        <b>{used}%</b>
-      </span>
-    ))}
   </span>
 );
 
@@ -1443,20 +1226,8 @@ function MiniCard({
           }
         />
       );
-    case "weather":
-      return (
-        <MiniWeather
-          style={config.weatherStyle ?? "sky"}
-          compact={!!config.weatherCompact}
-          degrees={
-            config.weatherTemperatureUnit === "fahrenheit" ? "64°" : "18°"
-          }
-        />
-      );
     case "media":
       return MINI_MEDIA;
-    case "usage":
-      return MINI_USAGE;
     case "monitor":
       return MINI_MONITOR;
     case "shelf":
@@ -1499,22 +1270,15 @@ export function DockCardsPreview({
 }) {
   const on: Record<DockWidget, boolean | undefined> = {
     clock: config.dockClock,
-    weather: config.weather,
     media: config.dockMusic,
-    usage: config.dockUsage,
     monitor: config.dockSystemMonitor,
     shelf: config.dockShelf,
     quote: config.dockQuote && !!config.quotes?.length,
     accessories: config.dockAccessories,
     status: config.dockStatus,
   };
-  const compact = !!config.weatherCompact;
   const cards = dockWidgets(config.dockWidgetOrder).filter((w) => on[w]);
-  const width = cards.reduce(
-    (sum, w) =>
-      sum + 6 + (w === "weather" && compact ? 64 : MINI_CARD_WIDTH[w]),
-    12,
-  );
+  const width = cards.reduce((sum, w) => sum + 6 + MINI_CARD_WIDTH[w], 12);
   // Fewer apps beside many cards: the cards are what this shows.
   const apps = cards.length > 3 ? 2 : 5;
   return (

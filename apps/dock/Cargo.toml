@@ -20,9 +20,7 @@ muelle-config.workspace = true
 muelle-core.workspace = true
 muelle-search.workspace = true
 muelle-shell.workspace = true
-muelle-weather = { path = "../../crates/muelle-weather" }
 png = "0.18"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "system-proxy"] }
 serde.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
 windows-core.workspace = true
@@ -31,7 +29,6 @@ windows-future = "0.3"
 windows-numerics.workspace = true
 windows = { workspace = true, features = [
     "Devices_Enumeration",
-    "Devices_Geolocation",
     "Devices_Radios",
     "Devices_HumanInterfaceDevice",
     "Foundation",

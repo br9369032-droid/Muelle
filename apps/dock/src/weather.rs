@@ -1,13 +1,11 @@
-//! Native retained weather card; forecast workers/scheduling live in app/weather.
-//! Its window, placement and drag serve the Dock's clock card too.
+//! Retained Dock cards: their window, placement and drag. (The module keeps
+//! its historical name; the cards themselves are the clock, media and kin.)
 #[path = "weather/card.rs"]
 mod card;
 #[path = "weather/placement.rs"]
 mod placement;
-#[path = "weather/text.rs"]
-pub mod text;
 pub(crate) use card::glass_tile;
-pub use card::{Card, Face, Key, Model, event};
+pub use card::{Card, Face, Key, event};
 pub(crate) use card::{label, moved_to_drag};
 pub use placement::{
     Placement, Sizes, card_spans, cards_length, place_card, popup_origin, reserve_cards,
@@ -15,36 +13,7 @@ pub use placement::{
 #[cfg(test)]
 pub use placement::{place, reserve};
 
-#[path = "weather/popup.rs"]
-pub mod popup;
-
-use crate::gfx::WeatherGlyph;
-use muelle_weather::Condition;
-
-/// Convert once at presentation, after provider normalization and before rounding.
-pub fn degrees(celsius: f32, unit: muelle_config::WeatherTemperatureUnit) -> String {
-    let value = unit.convert_celsius(celsius).round();
-    format!("{:.0}°", if value == 0.0 { 0.0 } else { value })
-}
-
-pub fn glyph(condition: Condition, is_day: Option<bool>) -> WeatherGlyph {
-    match condition {
-        Condition::Clear if is_day == Some(false) => WeatherGlyph::Moon,
-        Condition::Clear => WeatherGlyph::Sun,
-        Condition::PartlyCloudy if is_day == Some(false) => WeatherGlyph::NightCloud,
-        Condition::PartlyCloudy => WeatherGlyph::PartlyCloudy,
-        Condition::Overcast => WeatherGlyph::Cloud,
-        Condition::Fog => WeatherGlyph::Fog,
-        Condition::Drizzle | Condition::Rain | Condition::FreezingRain | Condition::Showers => {
-            WeatherGlyph::Rain
-        }
-        Condition::Snow => WeatherGlyph::Snow,
-        Condition::Thunderstorm => WeatherGlyph::Storm,
-        Condition::Unknown => WeatherGlyph::Unknown,
-    }
-}
-
-/// Only for weather-owned trees: no brushes from the Dock/asset cache enter them.
+/// Only for card-owned trees: no brushes from the Dock/asset cache enter them.
 /// Detach first, then explicitly release surfaces on the shared compositor.
 pub(crate) fn close_tree(root: &windows::UI::Composition::ContainerVisual) {
     use windows::{

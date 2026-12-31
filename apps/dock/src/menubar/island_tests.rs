@@ -77,17 +77,15 @@ use crate::{
     media::{self, Track},
     scene::Theme,
     strings,
-    usage::{self, ActiveProviders, Provider, ProviderUsage, State},
 };
 
 use super::{
     controls::{media_time, same_volume_indicator, volume_percent, volume_popover_layout},
     island::{
-        IslandGeometry, available_panel, bubble_panel_span, bubble_trigger_layout,
-        draw_compact_usage, island_providers, panel_span, popup_surface, toggle_panel,
-        trigger_layout,
+        IslandGeometry, available_panel, bubble_panel_span, bubble_trigger_layout, panel_span,
+        popup_surface, toggle_panel, trigger_layout,
     },
-    paint::{draw_usage_row, rgba},
+    paint::rgba,
     window::{HitZones, hit_zones, set_hit_zones},
 };
 
@@ -149,7 +147,6 @@ fn each_bar_keeps_its_own_popup_clicks() {
         bar_top: 0,
         bar_bottom: 35,
         triggers: (700, 1200),
-        usage: (0, 0),
         panel: (650, 1250),
         panel_bottom: 400,
         speaker: (0, 0),
@@ -159,7 +156,6 @@ fn each_bar_keeps_its_own_popup_clicks() {
         bar_top: 0,
         bar_bottom: 28,
         triggers: (2650, 3050),
-        usage: (0, 0),
         panel: (2600, 3100),
         panel_bottom: 330,
         speaker: (3600, 3620),
@@ -380,7 +376,7 @@ fn native_status_items_follow_windows_preferences_without_overrides() -> Result<
     assert_eq!(count(Action::Power), 0);
 
     // The native registry handler reads the real Windows values without
-    // replacing the media/provider snapshot or resetting the clock timer.
+    // replacing the media snapshot or resetting the clock timer.
     bar.registry_changed(&gfx)?;
     let current = bar.look.as_ref().context("updated look")?;
     assert!(current.status.buttons == status::taskbar_buttons());
@@ -758,7 +754,7 @@ fn native_bluetooth_indicator_appears_only_for_an_enabled_system_radio() -> Resu
         );
     }
     // The native event handler updates the cached Look instead of running
-    // provider/process scans or re-reading unrelated Windows preferences.
+    // process scans or re-reading unrelated Windows preferences.
     look.status.bluetooth_on = true;
     bar.apply_look(&gfx, look)?;
     bar.bluetooth_changed(&gfx)?;
@@ -797,96 +793,6 @@ fn native_popup_overflow_and_layout_changes_keep_input_in_sync() -> Result<()> {
         right: 0,
         bottom: 0,
     };
-    look.track = None;
-    look.panel = Some(Island::Usage);
-    look.usage_enabled = true;
-    look.active_providers.0.fill(true);
-    for provider in Provider::ALL {
-        look.usage.providers[provider as usize] = ProviderUsage {
-            state: State::Ready,
-            windows: [300, 10_080]
-                .into_iter()
-                .map(|minutes| usage::Window {
-                    label: None,
-                    minutes,
-                    used_percent: 30,
-                    resets_at: None,
-                })
-                .collect(),
-            fetched_at: Some(std::time::SystemTime::now()),
-            ..Default::default()
-        };
-    }
-    let opencode = &mut look.usage.providers[Provider::OpenCode as usize];
-    opencode.windows.push(usage::Window {
-        label: None,
-        minutes: 43_200,
-        used_percent: 10,
-        resets_at: None,
-    });
-    for style in [IslandStyle::Notch, IslandStyle::Bubble] {
-        look.widgets.island_style = style;
-        for scale in [1.0, 1.5, 2.0] {
-            look.scale = scale;
-            for light in [false, true] {
-                look.light = light;
-                bar.usage_scroll = 0.0;
-                bar.build(&gfx, &look)?;
-                assert!(bar.visual_height <= 769, "popup must fit a 768 px display");
-                if scale == 1.0 {
-                    assert!(bar.usage_viewport.is_none());
-                    continue;
-                }
-                let viewport = bar
-                    .usage_viewport
-                    .as_ref()
-                    .context("overflow needs a viewport")?;
-                let bounds = viewport.bounds;
-                let maximum = viewport.maximum;
-                assert!(maximum > 0.0);
-                let body = viewport.content.clone();
-                let down = viewport.down.clone();
-                let root = bar.surface.Children()?.First()?.Current()?;
-                for _ in 0..20 {
-                    assert!(bar.scroll_usage(48.0)?);
-                }
-                assert_eq!(bar.surface.Children()?.First()?.Current()?, root);
-                assert_eq!(bar.usage_scroll, maximum);
-                assert_eq!(body.Offset()?.Y, -(maximum * scale).round());
-                assert_eq!(down.Opacity()?, 0.22);
-                let up = bar
-                    .island_hits
-                    .iter()
-                    .find(|hit| matches!(hit.action, IslandAction::ScrollUsage(-1)))
-                    .context("scroll up button")?;
-                let (left, top, right, bottom) = up.bounds;
-                assert!(
-                    left >= bounds.0 && top >= bounds.1 && right <= bounds.2 && bottom <= bounds.3
-                );
-                bar.click(&gfx, (left + right) / 2.0, (top + bottom) / 2.0)?;
-                assert!(bar.usage_scroll < maximum);
-                assert_eq!(bar.surface.Children()?.First()?.Current()?, root);
-                assert!(bar.scroll_usage(-10_000.0)?);
-                assert_eq!(bar.usage_scroll, 0.0);
-            }
-        }
-    }
-    // A busy refresh is not another active input target.
-    look.usage_refreshing = true;
-    bar.build(&gfx, &look)?;
-    assert!(
-        !bar.island_hits
-            .iter()
-            .any(|hit| matches!(hit.action, IslandAction::Refresh))
-    );
-    look.usage_refreshing = false;
-    bar.scroll_usage(10_000.0)?;
-    look.active_providers.0.fill(false);
-    look.active_providers.0[Provider::Codex as usize] = true;
-    bar.build(&gfx, &look)?;
-    assert_eq!(bar.usage_scroll, 0.0); // A refresh that removes rows clamps the offset.
-    assert!(bar.usage_viewport.is_none());
-
     look.panel = Some(Island::Music);
     look.track = Some(Track::test_fixture());
     bar.panel = look.panel;
@@ -940,7 +846,7 @@ fn native_popup_overflow_and_layout_changes_keep_input_in_sync() -> Result<()> {
     bar.volume_drag = Some(span);
     bar.queue_volume(span, 0.0, span.start);
     // Move the capsule by changing its anchor style, without changing the
-    // monitor/DPI. A provider count can now leave the capsule in place.
+    // monitor/DPI.
     look.widgets.island_style = IslandStyle::Notch;
     bar.apply_look(&gfx, look.clone())?;
     assert!(bar.volume_drag.is_none() && bar.pending_volume.is_none());
@@ -952,7 +858,7 @@ fn native_popup_overflow_and_layout_changes_keep_input_in_sync() -> Result<()> {
     let mut wide = bar.look.clone().context("crowded look")?;
     wide.screen.right = wide.screen.left + 1920;
     bar.apply_look(&gfx, wide)?;
-    assert!(bar.panel_span.width() <= 0.0 && bar.usage_viewport.is_none());
+    assert!(bar.panel_span.width() <= 0.0);
     Ok(())
 }
 
@@ -1412,106 +1318,6 @@ fn native_music_artwork_and_volume_fit_both_styles_and_release_drag_state() -> R
 }
 
 #[test]
-#[ignore = "Requires Windows composition; hidden window and no provider requests"]
-fn opencode_only_measured_go_appears_in_both_island_styles() -> Result<()> {
-    use anyhow::Context;
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    // SAFETY: The dispatcher and hidden composition objects belong to this thread.
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
-    let gfx = Gfx::new()?;
-    let mut bar = MenuBar::create(&gfx, false, true, MenuBarWidgets::default())?;
-    bar.set_visible(false)?;
-    let mut look = bar.look.clone().context("initial look")?;
-    look.track = None;
-    look.active_providers = ActiveProviders::default();
-    look.active_providers.0[Provider::OpenCode as usize] = true;
-    // Yesterday's saved quota is not evidence that Codex is running now.
-    look.usage.providers[Provider::Codex as usize] = ProviderUsage {
-        state: State::Ready,
-        windows: vec![usage::Window {
-            label: None,
-            minutes: 300,
-            used_percent: 42,
-            resets_at: None,
-        }],
-        fetched_at: Some(std::time::SystemTime::now() - Duration::from_secs(24 * 60 * 60)),
-        ..Default::default()
-    };
-    let quota: Vec<_> = [300, 10_080, 43_200]
-        .into_iter()
-        .map(|minutes| usage::Window {
-            label: None,
-            minutes,
-            used_percent: 15,
-            resets_at: Some(chrono::Utc::now() + chrono::Duration::hours(2)),
-        })
-        .collect();
-    for style in [IslandStyle::Notch, IslandStyle::Bubble] {
-        look.widgets.island_style = style;
-        for scale in [1.0, 1.25, 1.5, 2.0] {
-            look.scale = scale;
-            for (light, glass) in [true, false]
-                .into_iter()
-                .flat_map(|light| Glass::ALL.into_iter().map(move |glass| (light, glass)))
-            {
-                look.light = light;
-                look.glass = glass;
-                look.panel = Some(Island::Usage);
-                look.usage_enabled = true;
-                look.usage.providers[Provider::OpenCode as usize] = ProviderUsage::default();
-                bar.apply_look(&gfx, look.clone())?;
-                assert!(bar.island_hits.is_empty() && bar.panel.is_none());
-                assert_eq!(bar.triggers_span.width(), 0.0);
-                look.usage.providers[Provider::OpenCode as usize] = ProviderUsage {
-                    state: State::Ready,
-                    windows: quota.clone(),
-                    fetched_at: Some(std::time::SystemTime::now()),
-                    ..Default::default()
-                };
-                bar.apply_look(&gfx, look.clone())?;
-                let current = bar.look.as_ref().context("rendered Go")?;
-                let providers = island_providers(current);
-                assert_eq!(providers.len(), 1);
-                assert!(providers.iter().all(|entry| entry.0 == Provider::OpenCode));
-                assert_eq!(
-                    current.panel_content_height(),
-                    74.0 + ISLAND_ROW_HEIGHT + 14.0 + 40.0
-                );
-                assert!(bar.panel_span.width() > 0.0);
-                assert!(
-                    bar.island_hits
-                        .iter()
-                        .any(|hit| matches!(hit.action, IslandAction::Toggle(Island::Usage)))
-                );
-                assert!(
-                    bar.island_hits
-                        .iter()
-                        .any(|hit| matches!(hit.action, IslandAction::Refresh))
-                );
-            }
-        }
-    }
-    // Removing Go credentials/quota closes its open popup and removes the trigger.
-    look.usage.providers[Provider::OpenCode as usize] = ProviderUsage {
-        state: State::SignIn,
-        ..ProviderUsage::default()
-    };
-    bar.apply_look(&gfx, look)?;
-    assert!(bar.panel.is_none() && bar.panel_span.width() == 0.0);
-    assert!(bar.island_hits.is_empty() && bar.usage_viewport.is_none());
-    Ok(())
-}
-
-#[test]
 #[ignore = "Requires Windows desktop composition; keeps the bar hidden"]
 fn accessory_opt_out_blocks_startup_resume_and_retry() -> Result<()> {
     use windows::Win32::System::WinRT::{
@@ -1712,63 +1518,10 @@ fn changing_ui_language_redraws_unchanged_menu_bar_content() -> Result<()> {
         );
         // Exercise Windows shaping/font fallback and compact surface bounds,
         // including mixed Arabic + Latin text and Hindi/Bengali conjuncts.
-        for text in [
-            strings::text().usage_title,
-            strings::text().media_title,
-            strings::text().media_idle,
-            strings::text().usage_claude_sign_in,
-        ] {
+        for text in [strings::text().media_title, strings::text().media_idle] {
             let label = gfx.text_brush_fitted(text, 1.0, 13.0, false, Ink::Dark, 160.0)?;
             assert!(label.width > 0.0 && label.width <= 160.0);
             assert!(label.height > 0.0 && label.height < 100.0);
-        }
-        // Desktop-only users need both lines, within the existing row,
-        // including translated scripts and high-DPI displays.
-        for scale in [1.0, 2.0] {
-            for usage in [
-                ProviderUsage {
-                    state: State::SignIn,
-                    ..Default::default()
-                },
-                ProviderUsage {
-                    state: State::Ready,
-                    windows: vec![usage::Window {
-                        label: None,
-                        minutes: 300,
-                        used_percent: 30,
-                        resets_at: None,
-                    }],
-                    fetched_at: Some(std::time::SystemTime::now() - Duration::from_secs(300)),
-                    local_account: Some(serde_json::from_value(
-                        serde_json::json!({"account":"test-account", "organization":"test-org"}),
-                    )?),
-                    ..Default::default()
-                },
-            ] {
-                let root = gfx.compositor.CreateContainerVisual()?;
-                let layers = root.Children()?;
-                draw_usage_row(
-                    &gfx,
-                    &layers,
-                    Provider::Claude,
-                    &usage,
-                    rgba(225, 123, 82, 255),
-                    scale,
-                    false,
-                    480.0 * scale,
-                    0.0,
-                )?;
-                assert!(layers.Count()? >= 5);
-                let visuals = layers.First()?;
-                while visuals.HasCurrent()? {
-                    let visual = visuals.Current()?;
-                    let position = visual.Offset()?;
-                    let size = visual.Size()?;
-                    assert!(position.X + size.X <= 457.0 * scale + 1.0);
-                    assert!(position.Y + size.Y <= ISLAND_ROW_HEIGHT * scale);
-                    visuals.MoveNext()?;
-                }
-            }
         }
     }
     Ok(())
@@ -1950,16 +1703,21 @@ fn compositor_completion_hides_only_the_current_exit() -> Result<()> {
 }
 
 #[test]
-fn clicking_usage_replaces_music_and_clicking_again_closes_it() {
-    let open = toggle_panel(Some(Island::Music), Island::Usage);
-    assert_eq!(open, Some(Island::Usage));
-    assert_eq!(toggle_panel(open, Island::Usage), None);
+fn clicking_music_opens_it_and_clicking_again_closes_it() {
+    let open = toggle_panel(None, Island::Music);
+    assert_eq!(open, Some(Island::Music));
+    assert_eq!(toggle_panel(open, Island::Music), None);
+    // Another panel gives way to the music one.
+    assert_eq!(
+        toggle_panel(Some(Island::Volume), Island::Music),
+        Some(Island::Music)
+    );
 }
 
 #[test]
-fn usage_panel_covers_the_last_provider_even_when_the_trigger_is_wide() {
+fn music_panel_covers_the_trigger_even_when_it_is_wide() {
     let screen = 1920.0;
-    let triggers = trigger_layout(
+    let Some(music) = trigger_layout(
         Span {
             left: 210.0,
             right: 1540.0,
@@ -1967,25 +1725,38 @@ fn usage_panel_covers_the_last_provider_even_when_the_trigger_is_wide() {
         screen / 2.0,
         1.25,
         true,
-        5,
-    );
-    let Some(usage) = triggers[1].1 else {
-        panic!("Usage trigger should fit");
+    ) else {
+        panic!("Music trigger should fit");
     };
-    let panel = panel_span(usage, screen, 550.0);
-    assert!(panel.left <= usage.left && panel.right >= usage.right);
+    let panel = panel_span(music, screen, 550.0);
+    assert!(panel.left <= music.left && panel.right >= music.right);
 }
 
 #[test]
-fn narrow_bar_still_gives_each_trigger_its_own_clickable_span() {
+fn narrow_bar_still_gives_the_trigger_a_clickable_span() {
     let bounds = Span {
         left: 200.0,
         right: 390.0,
     };
-    let [(_, Some(music)), (_, Some(usage))] = trigger_layout(bounds, 300.0, 1.5, true, 3) else {
-        panic!("Both triggers should fit");
+    let Some(music) = trigger_layout(bounds, 300.0, 1.5, true) else {
+        panic!("The trigger should fit");
     };
-    assert!(music.left >= bounds.left && music.right < usage.left && usage.right <= bounds.right);
+    assert!(music.left >= bounds.left && music.right <= bounds.right);
+    assert!(music.width() >= 42.0 * 1.5);
+    // No track, no trigger; too little room, none either.
+    assert!(trigger_layout(bounds, 300.0, 1.5, false).is_none());
+    assert!(
+        trigger_layout(
+            Span {
+                left: 200.0,
+                right: 230.0,
+            },
+            215.0,
+            1.0,
+            true,
+        )
+        .is_none()
+    );
 }
 
 #[test]
@@ -1994,34 +1765,24 @@ fn bubble_layout_aligns_to_right_status_edge_and_stays_compact() {
         left: 210.0,
         right: 1420.0,
     };
-    let [(_, Some(short_music)), (_, Some(short_usage))] =
-        bubble_trigger_layout(bounds, 1.0, Some(92.0), 2)
-    else {
-        panic!("Both bubble segments should fit");
+    let Some(short_music) = bubble_trigger_layout(bounds, 1.0, Some(92.0)) else {
+        panic!("The short bubble should fit");
     };
-    let [(_, Some(long_music)), (_, Some(long_usage))] =
-        bubble_trigger_layout(bounds, 1.0, Some(240.0), 2)
-    else {
-        panic!("Both bubble segments should fit");
+    let Some(long_music) = bubble_trigger_layout(bounds, 1.0, Some(240.0)) else {
+        panic!("The long bubble should fit");
     };
-    assert_eq!(short_usage.right, bounds.right);
-    assert_eq!(long_usage.right, bounds.right);
+    assert_eq!(short_music.right, bounds.right);
+    assert_eq!(long_music.right, bounds.right);
     assert!(short_music.width() < long_music.width());
     assert_eq!(long_music.width(), BUBBLE_MUSIC_WIDTH);
-    assert!(short_music.left >= bounds.left && short_music.right < short_usage.left);
+    assert!(short_music.left >= bounds.left);
 
-    let short_bubble = Span {
-        left: short_music.left,
-        right: short_usage.right,
-    };
-    let long_bubble = Span {
-        left: long_music.left,
-        right: long_usage.right,
-    };
-    let short_panel = bubble_panel_span(short_bubble, 1920.0, 360.0);
-    let long_panel = bubble_panel_span(long_bubble, 1920.0, 360.0);
+    let short_panel = bubble_panel_span(short_music, 1920.0, 360.0);
+    let long_panel = bubble_panel_span(long_music, 1920.0, 360.0);
     assert_eq!(short_panel.left, long_panel.left);
     assert_eq!(short_panel.right, long_panel.right);
+    // No track, no bubble.
+    assert!(bubble_trigger_layout(bounds, 1.0, None).is_none());
 }
 
 #[test]
@@ -2107,21 +1868,15 @@ fn native_bubble_player_draws_visualizer_bars_only_when_enabled() -> Result<()> 
 
 #[test]
 fn losing_a_session_closes_its_panel_without_opening_the_other() {
+    assert_eq!(available_panel(Some(Island::Music), false, true), None);
     assert_eq!(
-        available_panel(Some(Island::Music), false, true, true),
-        None
-    );
-    assert_eq!(
-        available_panel(Some(Island::Usage), true, false, true),
-        None
+        available_panel(Some(Island::Music), true, false),
+        Some(Island::Music)
     );
     // The volume slider closes when there is no output to set.
+    assert_eq!(available_panel(Some(Island::Volume), true, false), None);
     assert_eq!(
-        available_panel(Some(Island::Volume), true, true, false),
-        None
-    );
-    assert_eq!(
-        available_panel(Some(Island::Volume), false, false, true),
+        available_panel(Some(Island::Volume), false, true),
         Some(Island::Volume)
     );
 }
@@ -2168,83 +1923,6 @@ fn popup_surface_builds_in_both_themes_with_and_without_transparency() -> Result
             136.0,
             geometry.px(PANEL_RADIUS),
         )?;
-    }
-    Ok(())
-}
-
-#[test]
-#[ignore = "Requires Windows composition; no windows, credentials or HTTP"]
-fn compact_usage_rings_require_a_measured_quota_including_real_zero() -> Result<()> {
-    use windows::Win32::System::WinRT::{
-        CreateDispatcherQueueController, DQTAT_COM_STA, DQTYPE_THREAD_CURRENT,
-        DispatcherQueueOptions,
-    };
-    // SAFETY: The dispatcher and off-screen visual tree belong to this thread.
-    let _queue = unsafe {
-        CreateDispatcherQueueController(DispatcherQueueOptions {
-            dwSize: size_of::<DispatcherQueueOptions>() as u32,
-            threadType: DQTYPE_THREAD_CURRENT,
-            apartmentType: DQTAT_COM_STA,
-        })?
-    };
-    let gfx = Gfx::new()?;
-    for light in [false, true] {
-        for scale in [1.0, 1.5, 2.0] {
-            let geometry = IslandGeometry {
-                left: 0.0,
-                top: 0.0,
-                width: 150.0 * scale,
-                scale,
-                light,
-            };
-            for state in [State::Loading, State::SignIn, State::Unavailable] {
-                let usage = ProviderUsage {
-                    state,
-                    ..Default::default()
-                };
-                let root = gfx.compositor.CreateContainerVisual()?;
-                let layers = root.Children()?;
-                draw_compact_usage(
-                    &gfx,
-                    &layers,
-                    geometry,
-                    HEIGHT * scale,
-                    &[(Provider::Claude, &usage, rgba(225, 123, 82, 255))],
-                )?;
-                assert_eq!(
-                    layers.Count()?,
-                    2,
-                    "unknown quota must only show its logo and dash"
-                );
-            }
-            for percent in [0, 93, 100] {
-                let usage = ProviderUsage {
-                    state: State::Ready,
-                    windows: vec![usage::Window {
-                        label: None,
-                        minutes: 300,
-                        used_percent: percent,
-                        resets_at: None,
-                    }],
-                    fetched_at: None,
-                    ..Default::default()
-                };
-                let root = gfx.compositor.CreateContainerVisual()?;
-                let layers = root.Children()?;
-                draw_compact_usage(
-                    &gfx,
-                    &layers,
-                    geometry,
-                    HEIGHT * scale,
-                    &[(Provider::Claude, &usage, rgba(225, 123, 82, 255))],
-                )?;
-                assert_eq!(
-                    layers.Count()?,
-                    3,
-                    "real quota must keep its ring, even at zero"
-                );
-            }
-        }
     }
     Ok(())
 }
@@ -2713,7 +2391,6 @@ fn native_quote_keeps_clear_of_the_island_and_the_icons() -> Result<()> {
     let mut bar = MenuBar::create(&gfx, false, true, MenuBarWidgets::default())?;
     bar.set_visible(false)?;
     let mut look = bar.look.clone().context("initial look")?;
-    look.usage_enabled = false;
     for (width, position) in [
         (1920, IslandPosition::Auto),
         (1920, IslandPosition::Right),
@@ -2746,7 +2423,7 @@ fn native_quote_keeps_clear_of_the_island_and_the_icons() -> Result<()> {
                     "{width} {position:?} {action:?}"
                 );
             }
-            for span in [bar.triggers_span, bar.usage_span, bar.shelf_span] {
+            for span in [bar.triggers_span, bar.shelf_span] {
                 assert!(
                     span.width() <= 0.0 || right <= span.left || left >= span.right,
                     "{width} {position:?} over the island"

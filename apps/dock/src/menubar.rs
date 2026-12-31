@@ -32,20 +32,16 @@ pub(crate) mod shelf_panel;
 mod status_menu;
 pub(crate) mod status_tip;
 mod tray_drag;
-mod usage_capsules;
 mod visibility;
 pub(crate) mod volume_mixer;
 mod window;
 
 #[cfg(test)]
 mod island_tests;
-#[cfg(test)]
-mod mascot_tests;
 
 use anyhow::Result;
 use muelle_config::{
-    ClockFormat, IslandPosition, IslandStyle, Language, MenuBarIcon, PlayerStyle, UsageGauge,
-    UsageGrouping,
+    ClockFormat, IslandPosition, IslandStyle, Language, MenuBarIcon, PlayerStyle,
 };
 use muelle_shell::{
     accessories::{Kind as AccessoryKind, Snapshot as AccessorySnapshot},
@@ -56,7 +52,6 @@ use muelle_shell::{
     watch::RegistryWatch,
 };
 use std::{
-    rc::Rc,
     sync::{Arc, atomic::AtomicBool},
     time::{Duration, Instant},
 };
@@ -85,7 +80,6 @@ use crate::{
     media::{self, Control as MediaControl, Track},
     scene::Theme,
     tray,
-    usage::{ActiveProviders, Monitor as UsageMonitor, Provider, Snapshot},
 };
 
 pub(crate) use clock::{days_from_civil, short_date};
@@ -192,13 +186,9 @@ const HIDE_MS: u32 = 130;
 // Recovery only; normal completion comes from the compositor, not this timer.
 const HIDE_FALLBACK_MS: u32 = HIDE_MS + 250;
 const HIDE_ANIMATION_DONE: u32 = WM_APP + 29;
-const ISLAND_SINGLE_WIDTH: f32 = 145.0;
 pub(crate) const ISLAND_EXPANDED_WIDTH: f32 = 440.0;
-const ISLAND_ROW_HEIGHT: f32 = 118.0;
 const BUBBLE_VERTICAL_INSET: f32 = 2.5;
 const BUBBLE_MUSIC_WIDTH: f32 = 164.0;
-const BUBBLE_PROVIDER_WIDTH: f32 = 62.0;
-const BUBBLE_USAGE_PADDING: f32 = 16.0;
 const PANEL_GAP: f32 = 5.0;
 /// The card's first row: artwork, track, progress and transport.
 pub(crate) const PLAYER_CARD_ROW: f32 = 84.0;
@@ -290,26 +280,12 @@ enum Action {
     SystemMonitor,
     /// The user's phrase: the menu to choose another.
     Quote,
-    /// The weather: its forecast.
-    Weather,
 }
-
-/// The weather as the bar shows it, read by the Dock.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BarWeather {
-    pub degrees: String,
-    pub glyph: crate::gfx::WeatherGlyph,
-    /// The sky in words and the place, on hover.
-    pub tip: String,
-}
-
-/// What a `BarWeather` was made from.
-pub type WeatherKey = (u64, Language, muelle_config::WeatherTemperatureUnit);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuBarWidgets {
     pub island_style: IslandStyle,
-    /// Expand the music or AI usage island on hover (`Config::menu_bar_island_hover_expand`).
+    /// Expand the music island on hover (`Config::menu_bar_island_hover_expand`).
     pub island_hover_expand: bool,
     /// Recent output levels in the compact music trigger (`Config::menu_bar_music_visualizer`).
     pub music_visualizer: bool,
@@ -328,15 +304,6 @@ pub struct MenuBarWidgets {
     /// Whether the island shows (`Config::menu_bar_island`).
     pub island: bool,
     pub island_position: IslandPosition,
-    /// AI usage apart from the island (`Config::menu_bar_usage_separate`).
-    pub usage_separate: bool,
-    pub usage_position: IslandPosition,
-    pub usage_grouping: UsageGrouping,
-    pub usage_gauge: UsageGauge,
-    /// `(between AIs, inside one)` set by hand; `None` lays them out alone.
-    pub usage_spacing: Option<(u8, u8)>,
-    pub usage_weekly: bool,
-    pub usage_percent: bool,
     pub player_style: PlayerStyle,
     /// Size and spacing of the items on the right, in logical pixels.
     pub icon_size: u8,
@@ -348,7 +315,7 @@ pub struct MenuBarWidgets {
     pub island_merged: bool,
     /// The grown notch in the cover's colour.
     pub island_cover_tint: bool,
-    /// Media and AI usage popups use the same deep dark surface as the island.
+    /// The media popup uses the same deep dark surface as the island.
     pub island_dark_popups: bool,
     /// Files dropped on the bar are kept on the island's shelf (`Config::menu_bar_shelf`).
     pub shelf: bool,
@@ -368,13 +335,6 @@ impl Default for MenuBarWidgets {
             window_tint: false,
             island: true,
             island_position: IslandPosition::Auto,
-            usage_separate: false,
-            usage_position: IslandPosition::Auto,
-            usage_grouping: UsageGrouping::Together,
-            usage_gauge: UsageGauge::Classic,
-            usage_spacing: None,
-            usage_weekly: false,
-            usage_percent: true,
             player_style: PlayerStyle::Classic,
             icon_size: 15,
             icon_spacing: 16,
@@ -408,7 +368,6 @@ struct Look {
     accessories: [Option<AccessoryReading>; 3],
     /// The system monitor's lines (see `MenuBar::monitor_lines`) while on.
     monitor: Option<[String; 4]>,
-    weather: Option<BarWeather>,
     language: Language,
     screen: RECT,
     scale: f32,
@@ -432,12 +391,8 @@ struct Look {
     battery: Option<Battery>,
     status: Status,
     widgets: MenuBarWidgets,
-    usage: Snapshot,
-    usage_enabled: bool,
-    active_providers: ActiveProviders,
     panel: Option<Island>,
     notice: Option<crate::claude::Notice>,
-    usage_refreshing: bool,
     track: Option<Track>,
     library: media::LibrarySnapshot,
     library_open: bool,
@@ -519,11 +474,11 @@ impl Look {
             glass: self.glass,
         })
     }
-    /// Whether the media and AI usage popups use light-mode ink and controls.
+    /// Whether the media popup uses light-mode ink and controls.
     pub(super) fn island_popup_light(&self) -> bool {
         !self.widgets.island_dark_popups && self.light
     }
-    /// Surface theme for the media and AI usage popups only (volume and notice
+    /// Surface theme for the media popup only (volume and notice
     /// popups continue using [`Self::popup_theme`]).
     pub(super) fn island_popup_theme(&self) -> Theme {
         if self.widgets.island_dark_popups {
@@ -542,40 +497,25 @@ impl Look {
         }
     }
 
-    fn usage_content_height(&self) -> f32 {
-        panels::usage_panel_height(&island::usage_providers(&self.usage, self.active_providers))
-    }
-
     fn panel_content_height(&self) -> f32 {
         match self.panel {
             Some(Island::Music) if self.library_open => self.player_height() + LIBRARY_HEIGHT,
             Some(Island::Music) => self.player_height(),
             Some(Island::Volume) => volume_mixer::VERTICAL_PANEL_HEIGHT,
             Some(Island::Notice) => NOTICE_HEIGHT,
-            Some(Island::Usage) => self.usage_content_height(),
             Some(Island::Shelf) => shelf_panel::height(&self.shelf),
             None => 0.0,
         }
     }
 
     fn panel_height(&self) -> f32 {
-        let natural = self.panel_content_height();
-        if self.panel == Some(Island::Usage) {
-            let available = (self.screen.bottom - self.screen.top) as f32 / self.scale
-                - HEIGHT
-                - PANEL_GAP
-                - PANEL_SHADOW_MARGIN;
-            natural.min(available.max(0.0))
-        } else {
-            natural
-        }
+        self.panel_content_height()
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Island {
     Music,
-    Usage,
     /// The volume slider under the speaker icon (issue #55): not opened
     /// from the island, so it has no trigger there.
     Volume,
@@ -663,8 +603,6 @@ pub(crate) enum IslandAction {
     ToggleVerticalMixer,
     Seek(Span),
     Mute,
-    Refresh,
-    ScrollUsage(i8),
     ToggleLibrary,
     FocusSearch,
     ClearSearch,
@@ -714,42 +652,6 @@ pub(crate) struct LibraryListHit {
 pub(crate) struct IslandHit {
     pub(crate) bounds: (f32, f32, f32, f32),
     pub(crate) action: IslandAction,
-}
-
-/// A retained, clipped body. Wheel/arrow input only changes its transform and
-/// arrow opacity; no quota queries or redraws.
-pub(crate) struct UsageViewport {
-    content: ContainerVisual,
-    maximum: f32,
-    scale: f32,
-    bounds: (f32, f32, f32, f32),
-    up: SpriteVisual,
-    down: SpriteVisual,
-}
-
-impl UsageViewport {
-    pub(crate) fn contains(&self, x: f32, y: f32) -> bool {
-        let (left, top, right, bottom) = self.bounds;
-        x >= left && x < right && y >= top && y < bottom
-    }
-
-    /// Moves the rows by `delta` from `scroll`, and returns where they are.
-    pub(crate) fn scroll(&self, scroll: f32, delta: f32) -> Result<f32> {
-        let next = (scroll + delta).clamp(0.0, self.maximum);
-        if next != scroll {
-            self.position(next)?;
-        }
-        Ok(next)
-    }
-
-    fn position(&self, scroll: f32) -> Result<()> {
-        let offset = (scroll * self.scale).round();
-        self.content.SetOffset(Vector3::new(0.0, -offset, 0.0))?;
-        let arrow = |more: bool| if more { 0.8 } else { 0.22 };
-        self.up.SetOpacity(arrow(scroll > 0.0))?;
-        self.down.SetOpacity(arrow(scroll < self.maximum))?;
-        Ok(())
-    }
 }
 
 /// Virtualized song list viewport + macOS-style pill scrollbar.
@@ -1030,7 +932,6 @@ pub struct MenuBar {
     /// The system monitor's counters, only while it samples (issue #64).
     monitor: Option<muelle_shell::monitor::Sampler>,
     monitor_reading: muelle_shell::monitor::Reading,
-    weather: Option<(WeatherKey, BarWeather)>,
     /// Widest each monitor column has been at this scale: digits changing
     /// width must not shift the rest of the bar every two seconds.
     monitor_widths: (f32, [f32; 2]),
@@ -1084,10 +985,6 @@ pub struct MenuBar {
     quotes: crate::quote::Quotes,
     /// The time left to concentrate, in the phrase's place.
     focus: Option<String>,
-    /// Shared with the Dock's card; `App` owns it and is told of its changes.
-    usage: Option<Rc<UsageMonitor>>,
-    /// Where each provider sits in the closed island, as screen x.
-    usage_anchors: Vec<(Provider, i32)>,
     /// A moment for the crab, waiting for the dock (see `take_cue`).
     cue: Option<(mascot::Act, i32)>,
     /// Whether the network was up at the last reading (`None` before the
@@ -1137,8 +1034,6 @@ pub struct MenuBar {
     volume_controls: Option<VolumeControls>,
     progress_controls: Option<ProgressControls>,
     progress_timer: bool,
-    usage_scroll: f32,
-    usage_viewport: Option<UsageViewport>,
     suppress_volume_release: bool,
     panel: Option<Island>,
     /// Island trigger the pointer is dwelling on while waiting for `ISLAND_HOVER_TIMER`.
@@ -1153,8 +1048,6 @@ pub struct MenuBar {
     window_color: Option<[u8; 3]>,
     visual_height: i32,
     triggers_span: Span,
-    /// The AI capsules apart from the island; empty without them.
-    usage_span: Span,
     /// The shelf's capsule beside the island; empty while it holds nothing.
     shelf_span: Span,
     /// The file of the shelf the button went down on, and where.
@@ -1244,8 +1137,6 @@ struct Mirror {
 pub enum IslandSection {
     /// The music player.
     Player,
-    /// AI usage, in the island or in its own capsules.
-    Usage,
 }
 
 /// What reaches a copy of the bar on another display (see `mirror_proc`).

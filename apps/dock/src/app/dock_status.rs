@@ -82,7 +82,7 @@ impl App {
         (self.dock_status.revision, &self.dock_status.snapshot)
     }
 
-    /// How long the card is on a Dock at `edge` (`weather::Sizes`).
+    /// How long the card is on a Dock at `edge` (see `Sizes`).
     pub(super) fn dock_status_columns(&self, edge: DockEdge) -> u8 {
         columns(&self.dock_status.snapshot, edge.is_vertical())
     }
@@ -341,8 +341,6 @@ impl App {
             scale: stage.scale,
             revision: self.dock_status.revision,
             language: strings::language(),
-            temperature_unit: self.config.weather_temperature_unit,
-            style: muelle_config::WeatherStyle::Glass,
         };
         if key.visible_bounds().is_none() {
             self.suspend_dock_status();
@@ -371,7 +369,7 @@ impl App {
                 muelle_shell::log::line(&format!("tarjeta de estado del dock: {error:#}"));
                 return;
             }
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
     }
 
@@ -389,7 +387,7 @@ impl App {
             .take()
             .filter(|drag| drag.widget != DockWidget::Status);
         if released {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
         if std::mem::take(&mut self.dock_status.hovering) && self.config.hides_automatically() {
             unsafe {
@@ -504,7 +502,7 @@ impl App {
 
     pub(super) fn close_dock_volume_popup(&mut self) {
         if self.dock_status.volume_popup.take().is_some() {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
             self.sync_dock_status();
         }
     }

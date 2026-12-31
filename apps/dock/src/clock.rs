@@ -192,8 +192,6 @@ mod tests {
                     scale,
                     revision: 0,
                     language: muelle_config::Language::Es,
-                    temperature_unit: Default::default(),
-                    style: Default::default(),
                 };
                 let mut face = Face::now(compact);
                 if long {

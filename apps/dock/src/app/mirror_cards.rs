@@ -3,7 +3,7 @@
 //! menus open there. Dragging a card to another place is the main Dock's.
 
 use anyhow::Result;
-use muelle_config::{DockWidget, WeatherStyle};
+use muelle_config::DockWidget;
 use muelle_core::frame::DockEdge;
 use windows::Win32::{
     Foundation::{HWND, RECT},
@@ -19,7 +19,6 @@ use crate::{
     dock_quote::QuoteFace,
     dock_shelf::{DropZone, ShelfFace},
     dock_status::StatusFace,
-    dock_usage::UsageFace,
     strings,
     weather::{Card, Face, Key, Sizes, event},
 };
@@ -37,7 +36,6 @@ impl App {
     pub(super) fn shown_widgets(&self) -> Vec<DockWidget> {
         let mut shown = self.config.dock_widgets_showing(|widget| match widget {
             DockWidget::Media => self.dock_media_active(),
-            DockWidget::Usage => self.dock_usage_active(),
             DockWidget::Accessories => self.dock_accessories_active(),
             _ => true,
         });
@@ -50,7 +48,6 @@ impl App {
 
     pub(super) fn card_sizes(&self, edge: DockEdge) -> Sizes {
         Sizes {
-            weather_compact: self.config.weather_compact,
             tight: 0,
             status_columns: if self.config.dock_status {
                 self.dock_status_columns(edge)
@@ -94,10 +91,8 @@ impl App {
             return None;
         }
         let revision = match widget {
-            DockWidget::Weather => self.weather_revision(),
             DockWidget::Clock => super::clock::minute_now().0,
             DockWidget::Media => self.dock_media_track()?.0,
-            DockWidget::Usage => self.dock_usage_model()?.0,
             DockWidget::Monitor => self.dock_monitor_model().0,
             DockWidget::Shelf => self.dock_shelf_model().0,
             DockWidget::Quote => self.dock_quote_model().0,
@@ -112,12 +107,6 @@ impl App {
             scale: stage.scale,
             revision,
             language: strings::language(),
-            temperature_unit: self.config.weather_temperature_unit,
-            style: if widget == DockWidget::Weather {
-                self.config.weather_style
-            } else {
-                WeatherStyle::Glass
-            },
         };
         key.visible_bounds().map(|_| key)
     }
@@ -132,18 +121,12 @@ impl App {
         draw: impl FnOnce(&dyn Face) -> Result<()>,
     ) -> Result<Option<ProgressSlot>> {
         match widget {
-            DockWidget::Weather => draw(&self.weather_model(key))?,
             DockWidget::Clock => draw(&crate::clock::Face::now(key.placement.compact))?,
             DockWidget::Media => {
                 if let Some((_, track)) = self.dock_media_track() {
                     let face = MediaFace::new(track);
                     draw(&face)?;
                     return Ok(face.take_progress_slot());
-                }
-            }
-            DockWidget::Usage => {
-                if let Some((_, model)) = self.dock_usage_model() {
-                    draw(&UsageFace(model))?;
                 }
             }
             DockWidget::Monitor => draw(&MonitorFace(self.dock_monitor_model().1))?,
@@ -178,7 +161,7 @@ impl App {
             let Some(key) = key else {
                 if let Some(at) = at {
                     self.dock_mirrors[index].cards.remove(at);
-                    self.queue_weather_graphics_trim();
+                    self.queue_graphics_trim();
                 }
                 continue;
             };
@@ -213,7 +196,7 @@ impl App {
                         card,
                         progress,
                     });
-                    self.queue_weather_graphics_trim();
+                    self.queue_graphics_trim();
                 }
                 (Err(error), _) => {
                     crate::recovery::graphics_error(&error);
@@ -238,7 +221,7 @@ impl App {
         }
         if self.mirror_cards().count() != before {
             // What feeds them starts and stops with them.
-            self.sync_weather();
+            self.sync_cards();
         }
     }
 
@@ -373,9 +356,7 @@ impl App {
     }
 
     pub(super) fn card_popup_open(&self) -> bool {
-        self.weather.popup.is_some()
-            || self.dock_media.popup.is_some()
-            || self.dock_usage.popup.is_some()
+        self.dock_media.popup.is_some()
             || self.dock_shelf.popup.is_some()
             || self.dock_status.volume_popup.is_some()
             || self.postcards.shown.is_some()
@@ -383,11 +364,7 @@ impl App {
 
     /// Only one card's popup is open at a time.
     pub(super) fn close_card_popups(&mut self) {
-        if self.weather.popup.is_some() {
-            self.close_weather_popup();
-        }
         self.close_dock_media_popup();
-        self.close_dock_usage_popup();
         self.close_dock_shelf_popup();
         self.close_dock_volume_popup();
         self.close_postcard();

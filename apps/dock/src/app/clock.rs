@@ -22,7 +22,7 @@ const HIDE: u32 = 2;
 
 #[derive(Default)]
 pub(super) struct State {
-    card: Option<Card>,
+    pub(super) card: Option<Card>,
     pub(super) hovering: bool,
     /// The minute the timer is set to end.
     armed: Option<u64>,
@@ -93,12 +93,7 @@ pub(super) fn card_places(
         );
         places.set(
             widget,
-            place.map(|place| Placement {
-                // Only the weather's two drawings are told apart by this; the
-                // others go by their size.
-                compact: place.compact || (widget == DockWidget::Weather && sizes.is_short(widget)),
-                ..place
-            }),
+            place,
         );
     }
     places
@@ -235,9 +230,6 @@ impl App {
             scale: stage.scale,
             revision: minute,
             language: crate::strings::language(),
-            temperature_unit: self.config.weather_temperature_unit,
-            // The clock is always on the glass.
-            style: muelle_config::WeatherStyle::Glass,
         };
         if key.visible_bounds().is_none() {
             self.suspend_clock();
@@ -265,7 +257,7 @@ impl App {
         }
         self.clock.failed = None;
         if self.clock.armed != Some(minute) {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
         self.arm_clock(minute, wait);
     }
@@ -284,7 +276,7 @@ impl App {
             }
         }
         if released {
-            self.queue_weather_graphics_trim();
+            self.queue_graphics_trim();
         }
         if std::mem::take(&mut self.clock.hovering) && self.config.hides_automatically() {
             // SAFETY: Our own window, on its thread.
@@ -315,10 +307,8 @@ impl App {
     /// The main Dock's own `widget` card, if it is on screen.
     pub(super) fn main_card(&self, widget: DockWidget) -> Option<&Card> {
         match widget {
-            DockWidget::Weather => self.weather.card.as_ref(),
             DockWidget::Clock => self.clock.card.as_ref(),
             DockWidget::Media => self.dock_media.card.as_ref(),
-            DockWidget::Usage => self.dock_usage.card.as_ref(),
             DockWidget::Monitor => self.dock_monitor.card.as_ref(),
             DockWidget::Shelf => self.dock_shelf.card.as_ref(),
             DockWidget::Quote => self.dock_quote.card.as_ref(),
@@ -337,14 +327,8 @@ impl App {
             self.drag_card(widget, event)?;
             return Ok(None);
         }
-        if widget == DockWidget::Weather {
-            return self.weather_event(event);
-        }
         if widget == DockWidget::Media {
             return self.dock_media_card_event(event);
-        }
-        if widget == DockWidget::Usage {
-            return self.dock_usage_card_event(event);
         }
         if widget == DockWidget::Monitor {
             return self.dock_monitor_card_event(event);
@@ -512,7 +496,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::{Sizes, card_raise_order, order_for};
-    use muelle_config::DockWidget::{self, Clock, Weather};
+    use muelle_config::DockWidget::{self, Clock, Media};
     use muelle_core::frame::DockEdge;
 
     #[test]
@@ -531,12 +515,12 @@ mod tests {
     fn a_dragged_card_lands_on_the_side_it_is_dropped_on() {
         let icon = 48.0;
         for edge in [DockEdge::Bottom, DockEdge::Left] {
-            let cards = [Weather, Clock];
+            let cards = [Media, Clock];
             // Pulled to the very start, the clock goes first; barely moved,
-            // it stays; the weather pulled to the end goes last.
+            // it stays; the media card pulled to the end goes last.
             assert_eq!(
                 order_for(&cards, Clock, 0.0, icon, edge, Sizes::default()),
-                [Clock, Weather]
+                [Clock, Media]
             );
             let clock_start = crate::weather::card_spans(&cards, icon, edge, Sizes::default())
                 .nth(1)
@@ -550,23 +534,23 @@ mod tests {
                     edge,
                     Sizes::default()
                 ),
-                [Weather, Clock]
+                [Media, Clock]
             );
             assert_eq!(
                 order_for(
-                    &[Clock, Weather],
-                    Weather,
+                    &[Clock, Media],
+                    Media,
                     0.0,
                     icon,
                     edge,
                     Sizes::default()
                 ),
-                [Weather, Clock]
+                [Media, Clock]
             );
             let end = crate::weather::cards_length(&cards, icon, edge, Sizes::default());
             assert_eq!(
-                order_for(&cards, Weather, end, icon, edge, Sizes::default()),
-                [Clock, Weather]
+                order_for(&cards, Media, end, icon, edge, Sizes::default()),
+                [Clock, Media]
             );
         }
     }

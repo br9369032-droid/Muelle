@@ -113,7 +113,7 @@ pub(super) fn rects_overlap(a: RECT, b: RECT) -> bool {
 impl App {
     pub(super) fn hide_if_unused(&mut self) -> Result<()> {
         // The other displays' Docks decide alone: what holds this one out
-        // (a menu, a drag, the weather) does not hold them.
+        // (a menu, a drag, a card) does not hold them.
         self.hide_unused_dock_mirrors();
         // One decision for timer, settings and overlap changes. Automatic
         // hiding wins; intelligent hiding matters only in its absence.
@@ -138,10 +138,8 @@ impl App {
         }
         if hidden
             && (self.mascot.is_some()
-                || self.weather_holds_open()
                 || self.clock_holds_open()
                 || self.dock_media_holds_open()
-                || self.dock_usage_holds_open()
                 || self.dock_monitor_holds_open()
                 || self.dock_shelf_holds_open()
                 || self.dock_quote.hovering
@@ -547,7 +545,7 @@ impl App {
             // dock of the new scale during the move, while it is busy here.
             self.close_preview();
             self.stop_mascot();
-            self.weather_environment_changed(true);
+            self.close_card_popups();
             self.dock_display = Some(screen);
             muelle_shell::log::line(&format!(
                 "el dock pasa a la pantalla {},{} {}x{}",
@@ -882,7 +880,7 @@ impl App {
             eprintln!("muelle: nombre de la barra superior: {error:#}");
         }
         self.sync_companion();
-        self.sync_weather();
+        self.sync_cards();
         self.schedule_bar_tint();
         Ok(())
     }

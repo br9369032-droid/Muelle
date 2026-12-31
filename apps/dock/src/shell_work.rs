@@ -40,8 +40,6 @@ pub enum SettingsPage {
     /// Wherever it was, or its first page.
     #[default]
     Any,
-    /// The weather options of the Dock page.
-    Weather,
     /// The Island page.
     Island,
     /// The phrases, on the menu bar page or among the Dock's cards.
@@ -124,9 +122,6 @@ impl Action {
                 command.arg(format!("--display-point={},{}", point.0, point.1));
                 match page {
                     SettingsPage::Any => {}
-                    SettingsPage::Weather => {
-                        command.arg("--weather");
-                    }
                     SettingsPage::Island => {
                         command.args(["--section", "island"]);
                     }
@@ -371,16 +366,16 @@ pub fn worker_main() -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn settings_origin_survives_the_worker_queue_and_keeps_weather_navigation() -> Result<()> {
+    fn settings_origin_survives_the_worker_queue_and_keeps_page_navigation() -> Result<()> {
         let action = Action::Settings {
-            page: SettingsPage::Weather,
+            page: SettingsPage::Dock,
             point: (-1050, -200),
         };
         let parsed = read_action(serde_json::to_vec(&action)?.as_slice())?;
         assert!(matches!(
             parsed,
             Action::Settings {
-                page: SettingsPage::Weather,
+                page: SettingsPage::Dock,
                 point: (-1050, -200)
             }
         ));

@@ -29,7 +29,6 @@ mod dock_monitor;
 mod dock_quote;
 mod dock_shelf;
 mod dock_status;
-mod dock_usage;
 mod drag;
 mod events;
 mod feedback;
@@ -52,9 +51,6 @@ mod status_menus;
 mod system_menu;
 mod tint;
 mod visibility;
-mod weather;
-pub(crate) use weather::popup_signal as weather_popup_signal;
-pub(crate) use weather::signal as weather_signal;
 
 use std::{
     cell::RefCell,
@@ -120,7 +116,7 @@ pub(crate) use desktop_date::desktop_date_event;
 
 pub use events::{
     dock_media_popup_event, dock_notice_event, dock_shelf_popup_event, dock_status_volume_event,
-    dock_usage_popup_event, drag_enter, drag_leave, drag_over, drop_files, folder_stack_menu,
+    drag_enter, drag_leave, drag_over, drop_files, folder_stack_menu,
     folder_stack_moved, folder_stack_press, folder_stack_press_lost, folder_stack_release,
     folder_stack_scroll, folder_stack_tick, group_view_menu, group_view_moved, group_view_press,
     group_view_press_lost, group_view_release, group_view_tick, menu_bar_accessories_changed,
@@ -207,8 +203,9 @@ const START_FROM_KEY: u32 = WM_APP + 16;
 /// Posted by the shared `media::Watch` when playback, track, timeline, or
 /// local library changes (serves both Menu Bar and Dock Media Card).
 const MEDIA_CHANGED: u32 = WM_APP + 17;
-/// Posted by the shared `usage::Monitor`: another reading, or other AIs running.
-const USAGE_CHANGED: u32 = WM_APP + 19;
+/// Posted by a Dock card's window: the pointer, a click or a drag on it
+/// (see `card_signal`).
+const CARD_EVENT: u32 = WM_APP + 111;
 /// Posted by the Dock Status Card's event-driven OS watchers.
 const STATUS_ACCESSORIES_CHANGED: u32 = WM_APP + 64;
 const STATUS_AUDIO_CHANGED: u32 = WM_APP + 60;
@@ -303,16 +300,12 @@ fn millis(duration: std::time::Duration) -> u32 {
     duration.as_millis().min(0x7FFF_FFFF) as u32
 }
 
-/// The background update runs once a day: a single timer, aimed at the
-/// moment the next look is due (see `schedule_update`).
-const UPDATE_TIMER: usize = 12;
 const PREVIEW_TIMER: usize = 13;
 /// While the crab is out (a few seconds): is its act over, is the pointer on it.
 const MASCOT_TIMER: usize = 14;
 const MASCOT_POLL_MS: u32 = 50;
 const COMPANION_TIMER: usize = 20;
 // Shared HWND namespace: allocate domain timers here, never in each module.
-const WEATHER_TIMER: usize = 21;
 /// The Dock's clock, on the next minute.
 const CLOCK_TIMER: usize = 23;
 const BACKDROP_STARTUP_TIMER: usize = 22;
@@ -321,11 +314,6 @@ const EDGE_TIMER: usize = 15;
 /// The charger act at most this often, however many times it is plugged.
 const CHARGING_AGAIN: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 const PREVIEW_DWELL_MS: u32 = 420;
-const UPDATE_EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
-/// After the dock starts, the look waits this long, so it never slows signing in.
-const UPDATE_AFTER_START: std::time::Duration = std::time::Duration::from_secs(2 * 60);
-/// While a full-screen app (a game, a presentation) is in front, try later.
-const UPDATE_RETRY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 const SWITCHER_TIMER: usize = 9;
 /// Short enough to see every Tab press (a key stays down 50-100 ms).
 const SWITCHER_POLL_MS: u32 = 16;
@@ -362,8 +350,6 @@ const STAND_IN_DELAY_MS: u32 = 100;
 const MEDIA_GAP_TIMER: usize = 26;
 /// 1-second progress fill tick while the Dock Media Card is visible & playing.
 const MEDIA_PROGRESS_TIMER: usize = 27;
-/// Looks for running AIs and ages the usage card's times, once a minute.
-const USAGE_TIMER: usize = 29;
 /// Samples CPU, RAM, and network throughput while the Dock monitor card is visible.
 const DOCK_MONITOR_TIMER: usize = 30;
 /// The connection has been gone long enough to be told, with no menu bar.
@@ -674,10 +660,8 @@ impl PreviewOrder {
 }
 
 enum MenuTarget {
-    Weather,
     Clock,
     Media,
-    Usage,
     Monitor,
     Shelf,
     Status,
@@ -1056,10 +1040,6 @@ pub(crate) struct App {
     switching: bool,
     switch_started: Instant,
     switch_ended: Option<Instant>,
-    /// When the dock started (the update waits a little after it).
-    launched: Instant,
-    /// When this dock last started a background update.
-    update_tried: Option<Instant>,
     /// The selection in the switcher, as far as it can be followed.
     follow: Option<SwitcherFollow>,
     /// The magnifier rests on the icon selected in Alt+Tab, not the pointer.
@@ -1130,10 +1110,14 @@ pub(crate) struct App {
     /// The crab, while it is out (see `perform`).
     mascot: Option<mascot::Mascot>,
     companion: companion::State,
-    weather: weather::State,
+    /// The session is locked: the Dock's cards stay away.
+    cards_locked: bool,
+    /// The PC is asleep or suspending: the Dock's cards stay away.
+    cards_sleeping: bool,
+    /// Card drawings were released since the last graphics flush.
+    drawings_dirty: std::cell::Cell<bool>,
     clock: clock::State,
     dock_media: dock_media::State,
-    dock_usage: dock_usage::State,
     dock_shelf: dock_shelf::State,
     dock_quote: dock_quote::State,
     dock_accessories: dock_accessories::State,
@@ -1243,6 +1227,24 @@ static ACTIONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 
 /// The action in progress, as a number that is never 0 and changes with the
 /// next one: the guard tells a dock stuck in one from a dock at work.
+/// A Dock card's window told something: post it to the Dock's own window
+/// rather than re-entering the app from a window callback.
+pub(crate) fn card_signal(source: HWND, event: usize) {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::WindowsAndMessaging::PostMessageW,
+    };
+    // SAFETY: Posts a payload-free notification to our own live window.
+    unsafe {
+        let _ = PostMessageW(
+            Some(HWND(MAIN_WINDOW.load(Ordering::Relaxed) as *mut _)),
+            CARD_EVENT,
+            WPARAM(event),
+            LPARAM(source.0 as isize),
+        );
+    }
+}
+
 pub(super) fn busy_with() -> u32 {
     ACTIONS.load(Ordering::Relaxed) | 1 << 31
 }

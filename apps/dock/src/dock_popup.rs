@@ -2,10 +2,11 @@
 //! popups: the shelf, and Claude Code's notice.
 
 use anyhow::Result;
+use muelle_core::frame::DockEdge;
 use windows::{
     UI::Composition::{ContainerVisual, Desktop::DesktopWindowTarget, Visual, VisualCollection},
     Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, RECT},
         System::WinRT::Composition::ICompositorDesktopInterop,
         UI::WindowsAndMessaging::{
             DestroyWindow, HWND_TOPMOST, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetWindowPos,
@@ -16,8 +17,8 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-pub use crate::dock_usage::popup::Context;
 use crate::{
+    appearance::Look,
     dock_media::popup::create_window,
     gfx::Gfx,
     menubar::{
@@ -27,6 +28,17 @@ use crate::{
     scene::Theme,
     weather::{close_tree, popup_origin},
 };
+
+/// Where a popup hangs: the card it belongs to and the screen around it.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Context {
+    pub anchor: RECT,
+    pub screen: RECT,
+    pub edge: DockEdge,
+    pub scale: f32,
+    pub look: Look,
+    pub dark: bool,
+}
 
 pub struct Popup {
     hwnd: HWND,

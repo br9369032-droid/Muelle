@@ -15,7 +15,6 @@ muelle-config.workspace = true
 muelle-shell.workspace = true
 serde.workspace = true
 tauri = { version = "2", features = [] }
-tauri-plugin-updater = "2"
 # A second launch (dock menu, Start menu) focuses the open window instead of
 # opening another one that would save the same settings file.
 tauri-plugin-single-instance = "2"
@@ -32,14 +31,11 @@ reqwest = { version = "0.13", default-features = false, features = [
 sha2 = "0.10"
 webview2-com = "0.39"
 windows = { workspace = true, features = [
-  "Devices_Geolocation",
-  "Foundation",
   "Win32_System_Com",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
 ] }
 windows-core.workspace = true
-windows-future = "0.3"
 
 [dev-dependencies]
 # Test fixtures expand GitHub's RUNNER~1 temp alias (wallpapers/tests.rs).

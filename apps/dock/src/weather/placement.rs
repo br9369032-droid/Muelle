@@ -14,14 +14,12 @@ pub struct Placement {
 
 #[cfg(test)]
 fn length(icon: f32, edge: DockEdge) -> f32 {
-    card_length(DockWidget::Weather, icon, edge, Sizes::default())
+    card_length(DockWidget::Clock, icon, edge, Sizes::default())
 }
 
 /// What makes a card longer or shorter, besides the icon size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sizes {
-    /// The user's choice: only the degrees and the sky (#198).
-    pub weather_compact: bool,
     /// How many kinds of card are drawn short for lack of room, in the order
     /// of `is_short`.
     pub tight: u8,
@@ -30,16 +28,14 @@ pub struct Sizes {
 }
 
 impl Sizes {
-    pub const TIGHTEST: u8 = 4;
+    pub const TIGHTEST: u8 = 2;
 
     /// Whether `widget` is drawn short along the bottom. The cards that lose
     /// the least go first; a side Dock already draws them all compact.
     pub fn is_short(self, widget: DockWidget) -> bool {
         match widget {
-            DockWidget::Weather => self.weather_compact || self.tight >= 1,
-            DockWidget::Monitor | DockWidget::Quote => self.tight >= 2,
-            DockWidget::Media => self.tight >= 3,
-            DockWidget::Usage => self.tight >= 4,
+            DockWidget::Monitor | DockWidget::Quote => self.tight >= 1,
+            DockWidget::Media => self.tight >= 2,
             _ => false,
         }
     }
@@ -50,20 +46,12 @@ pub fn card_length(widget: DockWidget, icon: f32, edge: DockEdge, sizes: Sizes) 
     let short = sizes.is_short(widget);
     let columns = f32::from(sizes.status_columns.max(2));
     icon * match (widget, edge.is_vertical()) {
-        (DockWidget::Weather, true) => 2.2,
-        // The full card's last 104 of 48 units, and its 12-unit margin.
-        (DockWidget::Weather, false) if short => 2.4,
-        (DockWidget::Weather, false) => 4.0,
         (DockWidget::Clock, true) => 1.5,
         (DockWidget::Clock, false) => 2.2,
         (DockWidget::Media, true) => 1.6,
         // The cover, play and next.
         (DockWidget::Media, false) if short => 2.4,
         (DockWidget::Media, false) => 5.2,
-        // The same whatever the number of AIs: only what is inside changes.
-        (DockWidget::Usage, true) => 1.8,
-        (DockWidget::Usage, false) if short => 2.6,
-        (DockWidget::Usage, false) => 5.0,
         // The same whatever the number of accessories.
         (DockWidget::Accessories, true) => 1.8,
         (DockWidget::Accessories, false) => 2.7,
@@ -148,7 +136,7 @@ pub fn reserve(layout: &mut Layout, metrics: &Metrics, edge: DockEdge) {
         layout,
         metrics,
         edge,
-        &[DockWidget::Weather],
+        &[DockWidget::Clock],
         Sizes::default(),
     );
 }
@@ -242,26 +230,6 @@ mod tests {
     };
 
     #[test]
-    fn compact_weather_is_shorter_only_along_the_bottom() {
-        let icon = 48.0;
-        let sizes = |weather_compact| Sizes {
-            weather_compact,
-            ..Sizes::default()
-        };
-        let weather = |edge, compact| card_length(DockWidget::Weather, icon, edge, sizes(compact));
-        assert!(weather(DockEdge::Bottom, true) < weather(DockEdge::Bottom, false) * 0.7);
-        for edge in [DockEdge::Left, DockEdge::Right] {
-            assert_eq!(weather(edge, true), weather(edge, false));
-        }
-        for edge in [DockEdge::Bottom, DockEdge::Left] {
-            assert_eq!(
-                card_length(DockWidget::Clock, icon, edge, sizes(true)),
-                card_length(DockWidget::Clock, icon, edge, sizes(false))
-            );
-        }
-    }
-
-    #[test]
     fn a_tighter_dock_shortens_one_more_card_and_never_a_side_one() {
         let run = |edge, tight| {
             let sizes = Sizes {
@@ -276,11 +244,11 @@ mod tests {
             assert_eq!(run(DockEdge::Left, tight + 1), run(DockEdge::Left, tight));
         }
         // Room for four or five icons more.
-        assert!(run(DockEdge::Bottom, 0) - run(DockEdge::Bottom, 4) > 4.0 * 48.0);
+        assert!(run(DockEdge::Bottom, 0) - run(DockEdge::Bottom, 2) > 4.0 * 48.0);
     }
 
     #[test]
-    fn weather_only_dock_has_no_phantom_magnification() {
+    fn card_only_dock_has_no_phantom_magnification() {
         let metrics = Metrics::DEFAULT;
         let mut dock = layout(&[], &metrics);
         reserve(&mut dock, &metrics, DockEdge::Bottom);
@@ -298,7 +266,7 @@ mod tests {
         }
     }
     #[test]
-    fn weather_stays_inside_glass_without_overlapping_magnified_icons() -> Result<(), &'static str>
+    fn card_stays_inside_glass_without_overlapping_magnified_icons() -> Result<(), &'static str>
     {
         for scale in [0.6, 1.0, 1.25, 1.5, 2.0, 3.0] {
             for edge in [DockEdge::Bottom, DockEdge::Left, DockEdge::Right] {
@@ -328,9 +296,9 @@ mod tests {
                         assert!(rect.x + rect.width <= tile_start + 0.1);
                     }
                     let card = place(frame, &dock, metrics.icon, state.right, 0.0)
-                        .ok_or("weather placement missing")?;
+                        .ok_or("card placement missing")?;
                     let resting = place(frame, &dock, metrics.icon, dock.width, 0.0)
-                        .ok_or("resting weather placement missing")?;
+                        .ok_or("resting card placement missing")?;
                     assert_eq!(
                         card.bounds.right - card.bounds.left,
                         resting.bounds.right - resting.bounds.left
@@ -350,7 +318,7 @@ mod tests {
                     assert!(card.bounds.right as f32 <= glass.x + glass.width + 1.0);
                     assert!(card.bounds.bottom as f32 <= glass.y + glass.height + 1.0);
                     let moved = place(frame, &dock, metrics.icon, state.right, 40.0 * scale)
-                        .ok_or("sliding weather placement missing")?;
+                        .ok_or("sliding card placement missing")?;
                     let (dx, dy) = frame.outward(40.0 * scale);
                     assert!(((moved.bounds.left - card.bounds.left) as f32 - dx).abs() <= 1.0);
                     assert!(((moved.bounds.top - card.bounds.top) as f32 - dy).abs() <= 1.0);
@@ -365,8 +333,8 @@ mod tests {
     {
         for edge in [DockEdge::Bottom, DockEdge::Left, DockEdge::Right] {
             for cards in [
-                [DockWidget::Weather, DockWidget::Clock],
-                [DockWidget::Clock, DockWidget::Weather],
+                [DockWidget::Media, DockWidget::Clock],
+                [DockWidget::Clock, DockWidget::Media],
             ] {
                 let metrics = Metrics::DEFAULT;
                 let mut dock = layout(&[ItemKind::Icon; 5], &metrics);
@@ -393,10 +361,10 @@ mod tests {
                         (b.left, b.right)
                     });
                 }
-                // In order, apart, and the last one where the weather alone sits.
+                // In order, apart, and the last one where a lone card sits.
                 assert!(ends[0].1 < ends[1].0);
                 let alone = place(frame, &dock, metrics.icon, dock.width, 0.0)
-                    .ok_or("weather placement missing")?;
+                    .ok_or("card placement missing")?;
                 let end = if edge.is_vertical() {
                     alone.bounds.bottom
                 } else {
@@ -409,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn weather_aligns_with_icons_when_edge_padding_is_deeper_for_indicators()
+    fn card_aligns_with_icons_when_edge_padding_is_deeper_for_indicators()
     -> Result<(), &'static str> {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             for edge in [DockEdge::Bottom, DockEdge::Left, DockEdge::Right] {
@@ -425,7 +393,7 @@ mod tests {
                 dock.height = dock.height.round();
                 let frame = Frame::new(edge, (120.0, 240.0), dock.height);
                 let card = place(frame, &dock, metrics.icon, dock.width, 0.0)
-                    .ok_or("compact weather placement missing")?;
+                    .ok_or("compact card placement missing")?;
                 let first_icon = frame.rect(dock.slots[0].rect);
                 let glass = frame.rect(Rect {
                     x: 0.0,

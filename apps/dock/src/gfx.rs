@@ -25,24 +25,8 @@ mod status;
 mod text;
 #[path = "gfx/tiles.rs"]
 mod tiles;
-#[path = "gfx/weather.rs"]
-mod weather;
 
 use text::{set_text_direction, text_font};
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum WeatherGlyph {
-    Sun,
-    Moon,
-    PartlyCloudy,
-    NightCloud,
-    Cloud,
-    Fog,
-    Rain,
-    Snow,
-    Storm,
-    Unknown,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RepeatGlyph {
