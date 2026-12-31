@@ -262,28 +262,18 @@ function fixture(
               color: "#ffffff",
               light: true,
             };
-          case "linked_mascot": {
-            const link = galleryNative.mascotLink ?? null;
-            galleryNative.mascotLink = null;
-            return link;
-          }
           case "read_mascot":
             return {
-              design: args.text.startsWith("muelle:")
-                ? { name: "Linked" }
-                : JSON.parse(args.text),
+              design: JSON.parse(args.text),
               art: { src: "data:,", width: 26, height: 19 },
             };
-          case "mascot_makers":
-            return galleryNative.makers ?? [];
-          case "create_mascot":
-            return galleryNative.createMascot?.(args);
-          case "cancel_mascot":
-            return;
-          case "published_mascot":
-            return null;
-          case "publish_mascot":
-            return galleryNative.publish(args.design);
+          case "import_mascot":
+            return galleryNative.importMascot?.() ?? null;
+          case "export_mascot":
+            return (
+              galleryNative.exportMascot?.(args.design) ??
+              `data/mascots/${args.design.name}.txt`
+            );
           case "pick_menu_icon":
             iconPicks.push({ ...args });
             if (galleryNative.iconProblem) throw galleryNative.iconProblem;
@@ -388,7 +378,6 @@ function fixture(
           ? MascotMaker({
               t: texts[loaded.language],
               saved: loaded.mascotDesign,
-              link: null,
               enabled: false,
               onUse: () => {},
             })
@@ -1592,74 +1581,6 @@ test("the user's own mascot is made before it is chosen, and stays saved when an
     assert.equal(maker(), undefined);
   } finally {
     unmount();
-  }
-});
-
-test("a mascot chosen on the site is shown before it is used, also with the mascot off", async () => {
-  const link = "muelle://mascot/0b9c1f7e-5a43-4d1c-9f0e-2a6b7c8d9e0f";
-  const view = fixture(
-    "system",
-    { mascot: false, mascotCharacter: "cat" },
-    undefined,
-    { mascotLink: link },
-  );
-  const prevDocument = globalThis.document;
-  const scrollCalls = [];
-  const fakeAnchor = {
-    scrollIntoView(opts) {
-      scrollCalls.push(opts);
-    },
-  };
-  globalThis.document = {
-    querySelector(selector) {
-      if (selector === '[data-spotlight-target="mascot-maker"]') {
-        return {
-          closest(parentSelector) {
-            return parentSelector === ".subrow" ? fakeAnchor : null;
-          },
-          scrollIntoView(opts) {
-            scrollCalls.push(opts);
-          },
-        };
-      }
-      return null;
-    },
-  };
-  let unmount = await view.mount();
-  const maker = () =>
-    [...elements(view.body())].find((node) => "onUse" in node.props);
-  try {
-    await settle();
-    unmount();
-    unmount = await view.mount();
-    assert.equal(maker()?.props.link, link);
-    assert.ok(
-      scrollCalls.length >= 1 &&
-        scrollCalls[0].behavior === "smooth" &&
-        scrollCalls[0].block === "center",
-      "opening a mascot deep link scrolls directly to the mascot section",
-    );
-    view.fire(32);
-    await settle();
-    assert.deepEqual(
-      view.calls,
-      [],
-      "following a link changes nothing by itself",
-    );
-    maker().props.onUse({ design: { name: "Linked" }, art: {} });
-    view.fire(32);
-    await settle();
-    assert.deepEqual(view.calls, [
-      {
-        mascot: true,
-        mascotDesign: { name: "Linked" },
-        mascotDesigns: [{ name: "Linked" }],
-        mascotCharacter: "custom",
-      },
-    ]);
-  } finally {
-    unmount();
-    globalThis.document = prevDocument;
   }
 });
 
@@ -3229,85 +3150,41 @@ test("every Dock card is drawn beside its switch, even while all are off", () =>
   );
 });
 
-test("the answer of a publish is only shown for the mascot it was about", async () => {
-  const t = texts.en;
-  const [first, second] = [{ name: "First" }, { name: "Second" }];
-  for (const other of [false, true]) {
-    let answer;
-    const view = fixture("mascotMaker", { mascotDesign: first }, undefined, {
-      publish: () =>
-        new Promise((done) => {
-          answer = done;
-        }),
-    });
-    await view.mount();
-    const button = (text) =>
-      [...elements(view.render())].find(
-        (node) =>
-          node.type === "button" && renderToStaticMarkup(node).includes(text),
-      );
-    button(t.mascotPublish.replace("{name}", "First")).props.onClick();
-    if (other) view.external({ mascotDesign: second });
-    view.render();
-    answer({ id: "1", mine: true, status: "pending", feedback: null });
-    await settle();
-    assert.equal(Boolean(button(t.mascotPublishedRemove)), !other);
-    assert.equal(
-      Boolean(button(t.mascotPublish.replace("{name}", "Second"))),
-      other,
-    );
-  }
-});
-
-test("mascot maker requires a description to copy the prompt and uses text shimmer while working", async () => {
-  const t = texts.en;
-  let resolveMascot;
-  const view = fixture("mascotMaker", { mascotDesign: null }, undefined, {
-    makers: ["claude"],
-    createMascot: () =>
-      new Promise((resolve) => {
-        resolveMascot = resolve;
-      }),
+test("mascot import and export are local: file, paste, preview, exported path", async () => {
+  const view = fixture("mascotMaker", { mascotDesign: { name: "Saved" } }, undefined, {
+    importMascot: () => ({
+      design: { name: "FromFile" },
+      art: { src: "data:,", width: 26, height: 19 },
+    }),
   });
   await view.mount();
-  const findButton = (label) =>
+  const button = (text) =>
     [...elements(view.render())].find(
       (node) =>
-        node.type === "button" && renderToStaticMarkup(node).includes(label),
+        node.type === "button" && renderToStaticMarkup(node).includes(text),
     );
-  const findInput = () =>
-    [...elements(view.render())].find((node) => node.type === "input");
-
-  assert.equal(
-    findButton(t.mascotMakeCopy).props.disabled,
-    true,
-    "copy prompt stays disabled while description is empty",
-  );
-  findInput().props.onChange({ target: { value: "   " } });
-  assert.equal(
-    findButton(t.mascotMakeCopy).props.disabled,
-    true,
-    "whitespace-only description still keeps copy prompt disabled",
-  );
-  findInput().props.onChange({ target: { value: "A red panda" } });
-  assert.equal(
-    findButton(t.mascotMakeCopy).props.disabled,
-    false,
-    "copy prompt enables once a real description is entered",
-  );
-
-  const form = [...elements(view.render())].find(
-    (node) => node.type === "form",
-  );
-  form.props.onSubmit({ preventDefault() {} });
-  const status = [...elements(view.render())].find(
-    (node) => node.type === "p" && node.props.role === "status",
-  );
-  assert.equal(status.props["data-busy"], true);
-  assert.equal(status.props.className, "shimmer-text");
-
-  resolveMascot({ design: { name: "Red Panda" }, art: null });
+  const html = () => renderToStaticMarkup(view.render());
+  assert.ok(button("导入吉祥物"), "import button is shown");
+  assert.ok(button("导出当前吉祥物"), "export button is shown");
+  assert.ok(!html().includes("发布"), "no gallery publishing");
+  button("导入吉祥物").props.onClick();
   await settle();
+  assert.ok(html().includes("FromFile"), "imported mascot is previewed");
+  assert.ok(button("导出这个吉祥物"), "draft can be exported");
+  button("导出这个吉祥物").props.onClick();
+  await settle();
+  assert.ok(
+    html().includes("已导出到：data/mascots/FromFile.txt"),
+    "exported path is shown",
+  );
+  // Pasting a design reads it the same way.
+  const area = [...elements(view.render())].find(
+    (node) => node.type === "textarea",
+  );
+  area.props.onChange({ target: { value: '{"name":"Pasted"}' } });
+  button("读取粘贴内容").props.onClick();
+  await settle();
+  assert.ok(html().includes("Pasted"), "pasted mascot is previewed");
 });
 
 test("sidebar feature spotlight guides users to new features, supports minimalist multi-release rotation, and scrolls directly to the target", async () => {
@@ -3453,8 +3330,8 @@ test("sidebar feature spotlight guides users to new features, supports minimalis
         "selecting marks the spotlight seen",
       );
       assert.ok(
-        renderToStaticMarkup(view.body()).includes(t.mascotMake),
-        "clicking the spotlight opens Dock with Create your mascot expanded",
+        renderToStaticMarkup(view.body()).includes("导入 / 导出吉祥物"),
+        "clicking the spotlight opens Dock with mascot import/export expanded",
       );
       assert.ok(
         scrollCalls.length >= 1 &&
