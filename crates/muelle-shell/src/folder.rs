@@ -349,6 +349,15 @@ pub fn pick_image(owner: isize, images: &str) -> Option<String> {
     pick_with(owner, None, Pick::Image { images })
 }
 
+/// Asks for a mascot text file (`.txt` / `.json`, or any file); `texts` and
+/// `all` name the dialog's two file types. `None` if the user cancels.
+///
+/// Initializes COM on the calling thread for the duration of the call.
+#[must_use]
+pub fn pick_text(owner: isize, texts: &str, all: &str) -> Option<String> {
+    pick_with(owner, None, Pick::Text { texts, all })
+}
+
 /// Asks for a font file; `fonts` names that file type. `None` if cancelled.
 ///
 /// Initializes COM on the calling thread for the duration of the call.
@@ -368,6 +377,11 @@ enum Pick<'a> {
     },
     Image {
         images: &'a str,
+    },
+    /// Names of the two file types listed: mascot text, and every file.
+    Text {
+        texts: &'a str,
+        all: &'a str,
     },
     Font {
         fonts: &'a str,
@@ -395,7 +409,7 @@ fn start_folder(initial: &str, kind: Pick<'_>) -> Option<String> {
             .filter(|parent| parent.is_absolute())
             .map(|parent| parent.to_string_lossy().into_owned()),
         // Opens wherever Windows last picked one.
-        Pick::Image { .. } | Pick::Font { .. } => None,
+        Pick::Image { .. } | Pick::Font { .. } | Pick::Text { .. } => None,
     }
 }
 
@@ -434,6 +448,21 @@ fn pick_in_apartment(
                     pszName: PCWSTR(images.as_ptr()),
                     pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.bmp"),
                 }])?;
+            }
+            Pick::Text { texts, all } => {
+                dialog.SetOptions(options | FOS_FILEMUSTEXIST)?;
+                let (texts, all) = (HSTRING::from(texts), HSTRING::from(all));
+                let types = [
+                    COMDLG_FILTERSPEC {
+                        pszName: PCWSTR(texts.as_ptr()),
+                        pszSpec: w!("*.txt;*.json"),
+                    },
+                    COMDLG_FILTERSPEC {
+                        pszName: PCWSTR(all.as_ptr()),
+                        pszSpec: w!("*.*"),
+                    },
+                ];
+                dialog.SetFileTypes(&types)?;
             }
             Pick::Font { fonts } => {
                 dialog.SetOptions(options | FOS_FILEMUSTEXIST)?;

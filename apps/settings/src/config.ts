@@ -108,20 +108,6 @@ export function removeMascotDesign(
       : {}),
   };
 }
-export type MascotMaker = "claude" | "codex";
-/** Mirrors `mascot_maker::Problem`. */
-export type MascotProblem =
-  | "signin"
-  | "limit"
-  | "failed"
-  | "drawing"
-  | "reference"
-  | "cancelled"
-  | "gallery"
-  | "missing"
-  | "refused"
-  | "busy"
-  | "key";
 /** Its poses side by side, and one pose's size in cells. */
 export interface MascotArt {
   src: string;
@@ -506,39 +492,15 @@ export const dateFonts = (file: string | null) =>
   invoke<DateFonts>("date_fonts", { file });
 export const menuIconPreview = (path: string) =>
   invoke<string | null>("menu_icon_preview", { path });
-/** The AIs on this PC that can draw a mascot at once, with the user's plan. */
-export const mascotMakers = () => invoke<MascotMaker[]>("mascot_makers");
-export const createMascot = (
-  maker: MascotMaker,
-  description: string,
-  version: number,
-) => invoke<MadeMascot>("create_mascot", { maker, description, version });
-export const cancelMascot = () => invoke<void>("cancel_mascot");
+/** A mascot design pasted by hand, checked and drawn for preview. */
 export const readMascot = (text: string) =>
   invoke<MadeMascot>("read_mascot", { text });
-/** How a mascot is doing in the gallery, and whether this Muelle sent it. */
-export interface MascotPlace {
-  id: string;
-  mine: boolean;
-  /** Null when the gallery did not say. */
-  status: "pending" | "approved" | "rejected" | null;
-  feedback: string | null;
-}
-export const publishMascot = (design: MascotDesign) =>
-  invoke<MascotPlace>("publish_mascot", { design });
-export const unpublishMascot = (id: string) =>
-  invoke<void>("unpublish_mascot", { id });
-export const publishedMascot = (design: MascotDesign) =>
-  invoke<MascotPlace | null>("published_mascot", { design });
-export const openMascotGallery = (id?: string) =>
-  invoke<void>("open_mascot_gallery", { id: id ?? null });
-/** The link of "Use in Muelle" on the site, once. */
-export const linkedMascot = () => invoke<string | null>("linked_mascot");
-export const mascotInstructions = (description: string) =>
-  invoke<string>("mascot_instructions", { description });
-/** What to tell the AI that gave a drawing with mistakes. */
-export const mascotCorrection = (text: string) =>
-  invoke<string | null>("mascot_correction", { text });
+/** Picks a local `.txt` / `.json` mascot file; null if cancelled. */
+export const importMascot = () =>
+  invoke<MadeMascot | null>("import_mascot");
+/** Writes a saved mascot to `data/mascots/<name>.txt`; returns its path. */
+export const exportMascot = (design: MascotDesign) =>
+  invoke<string>("export_mascot", { design });
 /** Fixed project URL, opened only when the user asks. */
 export const openRepository = () => invoke<void>("open_repository");
 /** Version, Windows build, displays and settings without location or user name. */

@@ -1325,54 +1325,6 @@ textarea:focus-visible {
   gap: 8px;
 }
 
-.mascot-gallery {
-  margin-top: 12px;
-}
-
-/* Published or in review, apart from making one. */
-.mascot-maker-gallery:empty {
-  display: none;
-}
-
-.mascot-maker-gallery {
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.mascot-maker [data-status] {
-  font-size: 12px;
-}
-
-.mascot-maker [data-status="pending"]::before,
-.mascot-maker [data-status="approved"]::before,
-.mascot-maker [data-status="rejected"]::before {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-inline-end: 7px;
-  border-radius: 50%;
-  background: #ff9f0a;
-  content: "";
-}
-
-.mascot-maker [data-status="approved"]::before {
-  background: #30d158;
-}
-
-.mascot-maker [data-status="rejected"]::before {
-  background: #ff453a;
-}
-
-.mascot-maker [data-answer="done"]::before {
-  margin-inline-end: 6px;
-  color: #30d158;
-  content: "✓" / "";
-}
-
-.mascot-maker [data-answer="wrong"] {
-  color: #ff453a;
-}
-
 @keyframes text-shimmer {
   0% {
     background-position: 100% center;
@@ -1428,15 +1380,7 @@ textarea:focus-visible {
   margin-bottom: 8px;
 }
 
-.mascot-maker details > div {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.mascot-maker details textarea {
+.mascot-maker textarea {
   resize: vertical;
 }
 

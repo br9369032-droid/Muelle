@@ -34,7 +34,6 @@ import {
   mascotDesignKey,
   removeMascotDesign,
   savedMascotDesigns,
-  linkedMascot,
   readMascot,
   menuIconPreview,
   pickMenuIcon,
@@ -46,7 +45,6 @@ import {
   loadConfig,
   loadWallpaperPreview,
   logError,
-  openMascotGallery,
   openRepository,
   diagnostics,
   importSettings,
@@ -152,7 +150,6 @@ export function App() {
   const pending = useRef<Partial<Config> | null>(null);
   const pendingMascotPreview = useRef(false);
   const [makingMascot, setMakingMascot] = useState(false);
-  const [mascotLink, setMascotLink] = useState<string | null>(null);
   const [ownMascots, setOwnMascots] = useState<Record<string, MascotArt>>({});
   const ownMascotsRef = useRef<Record<string, MascotArt>>({});
   ownMascotsRef.current = ownMascots;
@@ -302,24 +299,6 @@ export function App() {
     getVersion()
       .then((current) => alive && setVersion(current))
       .catch(logError("version"));
-    // "Use in Muelle" on the site: it is shown first, and used if they want.
-    const readMascotLink = () => {
-      void linkedMascot()
-        .then((link) => {
-          if (!alive || !link) return;
-          setSection("dock");
-          setMakingMascot(true);
-          setMascotLink(link);
-          setSpotlightTarget("mascot-maker");
-        })
-        .catch(logError("mascot link"));
-    };
-    const mascotLinks = listen("show-mascot", readMascotLink)
-      .then((unlisten) => {
-        if (alive) readMascotLink();
-        return unlisten;
-      })
-      .catch(() => () => {});
     let closing = false;
     const close = getCurrentWindow().onCloseRequested(async (event) => {
       if (!alive || closing) {
@@ -351,7 +330,6 @@ export function App() {
       window.clearTimeout(timer.current);
       window.clearTimeout(resetTimer.current);
       shown.then((unlisten) => unlisten()).catch(() => {});
-      mascotLinks.then((unlisten) => unlisten()).catch(() => {});
       close.then((unlisten) => unlisten()).catch(() => {});
     };
   }, [flushSettings]);
@@ -388,8 +366,7 @@ export function App() {
     [flushSettings],
   );
 
-  const showMascotMaker =
-    makingMascot && (Boolean(config?.mascot) || mascotLink !== null);
+  const showMascotMaker = makingMascot && Boolean(config?.mascot);
   const activeAnnouncements = config
     ? pendingAnnouncements(config, dismissedAnnouncements)
     : [];
@@ -424,7 +401,7 @@ export function App() {
       setSpotlightTarget(null);
     }, 260);
     return () => window.clearTimeout(settleTimer);
-  }, [configLoaded, spotlightTarget, section, showMascotMaker, mascotLink]);
+  }, [configLoaded, spotlightTarget, section, showMascotMaker]);
 
   const dismissAnnouncement = (id: string) => {
     setDismissedAnnouncements((current) => {
@@ -1413,7 +1390,7 @@ export function App() {
                           value: `custom:${index}`,
                           label: design.name || t.mascotOwn,
                           onRemove: () => removeSavedMascot(index),
-                          removeLabel: `${t.mascotPublishedRemove} ${design.name || t.mascotOwn}`,
+                          removeLabel: `${t.mascotRemoveSure} ${design.name || t.mascotOwn}`,
                           preview: art ? (
                             <MascotPreview
                               character="custom"
@@ -1456,25 +1433,15 @@ export function App() {
                     onChange={chooseMascot}
                     onReselect={chooseMascot}
                   />
-                  <button
-                    type="button"
-                    className="push push-web mascot-gallery"
-                    onClick={() => void openMascotGallery()}
-                  >
-                    {t.mascotGallery}
-                    <SettingIcon name="external" size={12} />
-                  </button>
                 </SubRow>
-                <SubRow label={t.mascotMake} stacked open={showMascotMaker}>
+                <SubRow label="导入 / 导出吉祥物" stacked open={showMascotMaker}>
                   {showMascotMaker ? (
                     <div data-spotlight-target="mascot-maker">
                       <MascotMaker
                         t={t}
                         saved={mascotDesign}
-                        link={mascotLink}
                         enabled={animations}
                         onUse={({ design, art }) => {
-                          setMascotLink(null);
                           const key = mascotDesignKey(design);
                           ownMascotsRef.current = {
                             ...ownMascotsRef.current,

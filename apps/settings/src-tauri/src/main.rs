@@ -5,9 +5,7 @@
 
 mod desktop_date;
 mod diagnostics;
-mod mascot_gallery;
 mod mascot_maker;
-mod mascot_reference;
 mod navigation;
 mod search;
 mod wallpapers;
@@ -343,15 +341,7 @@ fn defer_launch(dispatch: impl FnOnce() + Send + 'static) {
 
 fn handle_launch(app: &AppHandle, args: &[String]) {
     let section = search::section_from(args.iter().cloned());
-    let linked = mascot_gallery::linked_from(args.iter().cloned());
-    let shows_mascot = linked.is_some();
-    if let Some(id) = linked {
-        app.state::<mascot_gallery::Linked>().set(id);
-    }
     show_window(app, navigation::display_point(args));
-    if shows_mascot {
-        let _ = app.emit(mascot_gallery::EVENT, ());
-    }
     // A window just opened reads the section for itself.
     if let Some(section) = section {
         let _ = app.emit("show-section", section);
@@ -394,12 +384,7 @@ fn main() {
                 }
             });
         }))
-        .manage(mascot_maker::Making::default())
-        .manage(mascot_gallery::Linked::default())
         .setup(move |app| {
-            if let Some(id) = mascot_gallery::linked_from(env::args()) {
-                app.state::<mascot_gallery::Linked>().set(id);
-            }
             show_window(
                 app.handle(),
                 navigation::display_point(&env::args().collect::<Vec<_>>()),
@@ -422,17 +407,9 @@ fn main() {
             desktop_date::desktop_date_preview,
             desktop_date::pick_date_font,
             desktop_date::date_fonts,
-            mascot_maker::mascot_makers,
-            mascot_maker::create_mascot,
-            mascot_maker::cancel_mascot,
             mascot_maker::read_mascot,
-            mascot_maker::mascot_instructions,
-            mascot_maker::mascot_correction,
-            mascot_gallery::publish_mascot,
-            mascot_gallery::unpublish_mascot,
-            mascot_gallery::published_mascot,
-            mascot_gallery::open_mascot_gallery,
-            mascot_gallery::linked_mascot,
+            mascot_maker::import_mascot,
+            mascot_maker::export_mascot,
             open_repository,
             diagnostics::diagnostics,
             diagnostics::import_settings,
