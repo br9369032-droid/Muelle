@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   type SearchConfig,
-  type SearchEngine,
-  type SearchKeyword,
   type SearchMonitor,
   type SearchStatus,
   type SearchStyle,
@@ -31,16 +29,6 @@ import { KindIcon, type KindId } from "./icons";
 /** The search process applies a change a moment after it is saved. */
 const STATUS_DELAY_MS = 700;
 const REFRESH_MINUTES = [1, 2, 5, 15, 60] as const;
-/** Product names, the same in every language. */
-const ENGINES: readonly { value: SearchEngine; label: string }[] = [
-  { value: "google", label: "Google" },
-  { value: "bing", label: "Bing" },
-  { value: "duckduckgo", label: "DuckDuckGo" },
-  { value: "brave", label: "Brave Search" },
-  { value: "ecosia", label: "Ecosia" },
-  { value: "startpage", label: "Startpage" },
-];
-
 interface KeyPress {
   keyCode: number;
   ctrlKey: boolean;
@@ -80,18 +68,6 @@ export function shortcutFrom(press: KeyPress): string | null | undefined {
     .join("+");
   // Alt+F4 must keep closing windows.
   return shortcut === "Alt+F4" ? null : shortcut;
-}
-
-/** As `muelle_config::is_search_address`: a web address with room for the words. */
-export const isSearchAddress = (url: string) =>
-  /^https?:\/\/\S+$/.test(url) && url.includes("{query}");
-
-/** As `muelle_config::SearchKeyword::new`. */
-export function keywordFrom(word: string, url: string): SearchKeyword | null {
-  const entry = { word: word.trim().toLowerCase(), url: url.trim() };
-  return entry.word && !/[\s:]/.test(entry.word) && isSearchAddress(entry.url)
-    ? entry
-    : null;
 }
 
 interface SearchSectionProps {
@@ -241,11 +217,8 @@ export function SearchSection({
       | "showContents"
       | "showDefinitions"
       | "showCalculator"
-      | "showAddresses"
-      | "showWebSearch"
       | "learn"
-      | "hiddenFiles"
-      | "keywordsEnabled",
+      | "hiddenFiles",
     label: string,
     hint?: string,
     kind?: KindId,
@@ -534,13 +507,6 @@ export function SearchSection({
               undefined,
               "calculator",
             )}
-            {toggle(
-              "showAddresses",
-              t.searchShowAddresses,
-              undefined,
-              "addresses",
-            )}
-            {toggle("showWebSearch", t.searchShowWeb, undefined, "web")}
             {toggle("learn", t.searchLearn, undefined, "learn")}
             <Row
               icon={<KindIcon kind="history" />}
@@ -606,141 +572,9 @@ export function SearchSection({
               </button>
             </Row>
           </Card>
-          <Card title={t.searchGroupWeb}>
-            <Row label={t.searchEngine}>
-              <Select<SearchEngine>
-                label={t.searchEngine}
-                value={search.engine}
-                options={[
-                  ...ENGINES,
-                  { value: "custom", label: t.searchEngineCustom },
-                ]}
-                onChange={(engine) => onChange({ engine })}
-              />
-            </Row>
-            {search.engine === "custom" ? (
-              <AddressField
-                t={t}
-                saved={search.customSearch}
-                onSave={(customSearch) => onChange({ customSearch })}
-              />
-            ) : null}
-            {toggle("keywordsEnabled", t.searchKeywords, t.searchKeywordsHint)}
-            {search.keywordsEnabled ? (
-              <KeywordList
-                t={t}
-                keywords={search.keywords}
-                onChange={(keywords) => onChange({ keywords })}
-              />
-            ) : null}
-          </Card>
         </>
       ) : null}
     </>
   );
 }
 
-/** Saves only a usable address, so one being typed is not thrown away. */
-function AddressField({
-  t,
-  saved,
-  onSave,
-}: {
-  t: Texts;
-  saved: string;
-  onSave: (url: string) => void;
-}) {
-  const [draft, setDraft] = useState(saved);
-  const valid = isSearchAddress(draft.trim());
-  return (
-    <Row label={t.searchCustomAddress} hint={t.searchCustomAddressHint} stacked>
-      <input
-        className="text-input"
-        type="url"
-        dir="ltr"
-        spellCheck={false}
-        aria-label={t.searchCustomAddress}
-        aria-invalid={draft !== "" && !valid}
-        placeholder="https://example.com/?q={query}"
-        value={draft}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          const url = event.target.value.trim();
-          if (isSearchAddress(url)) onSave(url);
-        }}
-      />
-    </Row>
-  );
-}
-
-function KeywordList({
-  t,
-  keywords,
-  onChange,
-}: {
-  t: Texts;
-  keywords: SearchKeyword[];
-  onChange: (keywords: SearchKeyword[]) => void;
-}) {
-  const [word, setWord] = useState("");
-  const [url, setUrl] = useState("");
-  const entry = keywordFrom(word, url);
-  return (
-    <>
-      {keywords.map((keyword) => (
-        <div className="list-item" key={keyword.word}>
-          <span dir="ltr">
-            <strong>{keyword.word}</strong> {keyword.url}
-          </span>
-          <button
-            type="button"
-            className="push"
-            aria-label={`${t.searchRemove}: ${keyword.word}`}
-            onClick={() =>
-              onChange(keywords.filter((other) => other.word !== keyword.word))
-            }
-          >
-            {t.searchRemove}
-          </button>
-        </div>
-      ))}
-      <form
-        className="list-item list-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!entry) return;
-          // An entry for the same word is replaced.
-          onChange([
-            ...keywords.filter((other) => other.word !== entry.word),
-            entry,
-          ]);
-          setWord("");
-          setUrl("");
-        }}
-      >
-        <input
-          className="text-input text-input-short"
-          dir="ltr"
-          spellCheck={false}
-          aria-label={t.searchKeywordWord}
-          placeholder={t.searchKeywordWord}
-          value={word}
-          onChange={(event) => setWord(event.target.value)}
-        />
-        <input
-          className="text-input"
-          type="url"
-          dir="ltr"
-          spellCheck={false}
-          aria-label={t.searchKeywordAddress}
-          placeholder={t.searchKeywordAddress}
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-        />
-        <button type="submit" className="push" disabled={!entry}>
-          {t.searchKeywordAdd}
-        </button>
-      </form>
-    </>
-  );
-}

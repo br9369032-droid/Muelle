@@ -430,7 +430,10 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         start_views,
         dock_pins,
         dock,
-        apps: index::settings(strings),
+        apps: index::system_tools()
+            .into_iter()
+            .chain(index::settings(strings))
+            .collect(),
         files: Vec::new(),
         narrowing: Narrowing::default(),
         indexer,
@@ -711,7 +714,8 @@ impl App {
     fn receive_index(&mut self) -> Action {
         while let Ok(update) = self.index_updates.try_recv() {
             match update {
-                IndexUpdate::Apps(mut apps) => {
+                IndexUpdate::Apps(apps) => {
+                    let mut apps = index::with_system_tools(apps);
                     apps.extend(index::settings(self.strings));
                     self.apps = apps;
                 }
@@ -1176,13 +1180,16 @@ impl App {
             }
             _ => {}
         }
-        if self.config.learn && !matches!(entry.kind, Kind::Url | Kind::Web) {
+        if self.config.learn {
             self.record(&self.field.text(), &entry.target);
         }
         self.field.clear();
         if reveal {
             Action::Reveal(entry.target)
-        } else if entry.kind == Kind::App && !force_new {
+        } else if entry.kind == Kind::App
+            && !force_new
+            && entry.target.starts_with(r"shell:AppsFolder\")
+        {
             Action::OpenApp(entry.target)
         } else {
             Action::Open(entry.target)

@@ -104,39 +104,6 @@ pub enum SearchMonitor {
     Mouse,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SearchEngine {
-    Bing,
-    DuckDuckGo,
-    Brave,
-    Ecosia,
-    Startpage,
-    /// The address in `custom_search`.
-    Custom,
-    /// Also what an unknown value from a newer version reads as (serde needs
-    /// this fallback last).
-    #[default]
-    #[serde(other)]
-    Google,
-}
-
-const GOOGLE: &str = "https://www.google.com/search?q={query}";
-
-impl SearchEngine {
-    fn template(self) -> Option<&'static str> {
-        Some(match self {
-            Self::Google => GOOGLE,
-            Self::Bing => "https://www.bing.com/search?q={query}",
-            Self::DuckDuckGo => "https://duckduckgo.com/?q={query}",
-            Self::Brave => "https://search.brave.com/search?q={query}",
-            Self::Ecosia => "https://www.ecosia.org/search?q={query}",
-            Self::Startpage => "https://www.startpage.com/sp/search?query={query}",
-            Self::Custom => return None,
-        })
-    }
-}
-
 /// Light or dark, for the search window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -167,59 +134,6 @@ pub enum SearchStyle {
     #[default]
     #[serde(other)]
     Spotlight,
-}
-
-/// Only web addresses with a place for the search words, so that a search row
-/// can never run a program.
-#[must_use]
-pub fn is_search_address(url: &str) -> bool {
-    (url.starts_with("https://") || url.starts_with("http://"))
-        && url.contains("{query}")
-        && !url.contains(char::is_whitespace)
-}
-
-/// A shortcut such as `yt cats`, which searches one particular site.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SearchKeyword {
-    pub word: String,
-    pub url: String,
-}
-
-impl SearchKeyword {
-    #[must_use]
-    pub fn new(word: &str, url: &str) -> Option<Self> {
-        let word = word.trim().to_lowercase();
-        let url = url.trim();
-        let valid = !word.is_empty() && !word.contains(char::is_whitespace) && !word.contains(':');
-        (valid && is_search_address(url)).then(|| Self {
-            word,
-            url: url.to_owned(),
-        })
-    }
-
-    /// The site's host name, for display.
-    #[must_use]
-    pub fn site(&self) -> &str {
-        let rest = self.url.split("//").nth(1).unwrap_or(&self.url);
-        let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
-        host.strip_prefix("www.").unwrap_or(host)
-    }
-}
-
-fn default_keywords() -> Vec<SearchKeyword> {
-    [
-        ("yt", "https://www.youtube.com/results?search_query={query}"),
-        ("gh", "https://github.com/search?q={query}"),
-        (
-            "wiki",
-            "https://en.wikipedia.org/wiki/Special:Search?search={query}",
-        ),
-        ("maps", "https://www.google.com/maps/search/{query}"),
-    ]
-    .iter()
-    .filter_map(|(word, url)| SearchKeyword::new(word, url))
-    .collect()
 }
 
 /// The standard user folders that are searched by name.
@@ -303,8 +217,6 @@ pub struct SearchConfig {
     pub show_contents: bool,
     pub show_definitions: bool,
     pub show_calculator: bool,
-    pub show_addresses: bool,
-    pub show_web_search: bool,
     /// Matches inside files shown among ordinary results.
     pub content_results: u32,
     /// Whether things opened often rank higher.
@@ -316,12 +228,6 @@ pub struct SearchConfig {
     pub excluded_folders: Vec<String>,
     pub hidden_files: bool,
     pub refresh_minutes: u32,
-
-    pub engine: SearchEngine,
-    /// Used when `engine` is `Custom`.
-    pub custom_search: String,
-    pub keywords_enabled: bool,
-    pub keywords: Vec<SearchKeyword>,
 }
 
 impl Default for SearchConfig {
@@ -351,8 +257,6 @@ impl Default for SearchConfig {
             show_contents: true,
             show_definitions: true,
             show_calculator: true,
-            show_addresses: true,
-            show_web_search: true,
             content_results: 3,
             learn: true,
             standard_folders: StandardFolders::default(),
@@ -360,10 +264,6 @@ impl Default for SearchConfig {
             excluded_folders: Vec::new(),
             hidden_files: false,
             refresh_minutes: 2,
-            engine: SearchEngine::Google,
-            custom_search: String::new(),
-            keywords_enabled: true,
-            keywords: default_keywords(),
         }
     }
 }
@@ -396,16 +296,6 @@ impl SearchConfig {
         Hotkey::parse(&self.hotkey).unwrap_or(Hotkey::DEFAULT)
     }
 
-    /// The address used for the "search the web" row.
-    #[must_use]
-    pub fn search_template(&self) -> &str {
-        match self.engine.template() {
-            Some(template) => template,
-            None if is_search_address(&self.custom_search) => &self.custom_search,
-            None => GOOGLE,
-        }
-    }
-
     /// Brings out-of-range or unsafe values (a hand-edited file) back.
     #[must_use]
     pub fn sanitized(mut self) -> Self {
@@ -420,22 +310,6 @@ impl SearchConfig {
         self.refresh_minutes = clamp(self.refresh_minutes, REFRESH_RANGE);
         self.folders = tidy_folders(self.folders);
         self.excluded_folders = tidy_folders(self.excluded_folders);
-        if !is_search_address(&self.custom_search) {
-            self.custom_search.clear();
-        }
-        // The last entry for a word wins.
-        let mut keywords: Vec<SearchKeyword> = Vec::new();
-        for keyword in self
-            .keywords
-            .iter()
-            .filter_map(|k| SearchKeyword::new(&k.word, &k.url))
-        {
-            match keywords.iter_mut().find(|k| k.word == keyword.word) {
-                Some(existing) => *existing = keyword,
-                None => keywords.push(keyword),
-            }
-        }
-        self.keywords = keywords;
         self
     }
 }
@@ -514,10 +388,8 @@ mod tests {
         assert_eq!(legacy.hotkey, "Win+S");
         let mut changed = SearchConfig {
             enabled: false,
-            engine: SearchEngine::DuckDuckGo,
             monitor: SearchMonitor::Primary,
             folders: vec!["D:\\Work".into()],
-            keywords: Vec::new(),
             theme: SearchTheme::Light,
             glass: false,
             ..SearchConfig::default()
@@ -525,10 +397,15 @@ mod tests {
         changed.standard_folders.music = false;
         let restored: SearchConfig = serde_json::from_str(&serde_json::to_string(&changed)?)?;
         assert_eq!(restored.sanitized(), changed);
-        let unknown: SearchConfig =
-            serde_json::from_str(r#"{"engine":"future","monitor":"future"}"#)?;
-        assert_eq!(unknown.engine, SearchEngine::Google);
+        let unknown: SearchConfig = serde_json::from_str(r#"{"monitor":"future"}"#)?;
         assert_eq!(unknown.monitor, SearchMonitor::Mouse);
+        // Web-search settings from older versions are silently ignored.
+        let legacy: SearchConfig = serde_json::from_str(
+            r#"{"engine":"future-engine","customSearch":"https://example.com/?q={query}",
+                "keywordsEnabled":true,"keywords":[{"word":"yt","url":"https://example.com/{query}"}],
+                "showWebSearch":true,"showAddresses":true}"#,
+        )?;
+        assert_eq!(legacy, SearchConfig::default());
         Ok(())
     }
 
@@ -536,34 +413,14 @@ mod tests {
     fn unsafe_or_out_of_range_values_are_replaced() {
         let config = SearchConfig {
             hotkey: "Shift+A".into(),
-            custom_search: "calc.exe".into(),
             width: 5,
             max_rows: 999,
             folders: vec!["  ".into(), "\"D:\\Work\"".into()],
-            keywords: vec![
-                SearchKeyword {
-                    word: "run".into(),
-                    url: "C:\\x.exe {query}".into(),
-                },
-                SearchKeyword {
-                    word: "YT".into(),
-                    url: "https://a.com/{query}".into(),
-                },
-                SearchKeyword {
-                    word: "yt".into(),
-                    url: "https://www.youtube.com/?q={query}".into(),
-                },
-            ],
             ..SearchConfig::default()
         }
         .sanitized();
         assert_eq!(config.hotkey, "Win+S");
-        assert_eq!(config.custom_search, "");
         assert_eq!((config.width, config.max_rows), (520, 12));
         assert_eq!(config.folders, ["D:\\Work"]);
-        assert_eq!(config.keywords.len(), 1);
-        assert_eq!(config.keywords[0].site(), "youtube.com");
-        assert!(SearchKeyword::new("two words", "https://a.com/{query}").is_none());
-        assert!(SearchKeyword::new("in:", "https://a.com/{query}").is_none());
     }
 }

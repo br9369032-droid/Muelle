@@ -38,7 +38,12 @@ pub fn find(target: &str, name: &str) -> Option<Removal> {
     if let Some((family, _)) = id.and_then(|id| id.split_once('!')) {
         return package(family, name).unwrap_or(Some(Removal::Settings));
     }
-    let path = shell::file_behind(target);
+    // A system tool's target is the file itself, not a shortcut to it.
+    let path = shell::file_behind(target).or_else(|| {
+        std::path::Path::new(target)
+            .is_file()
+            .then(|| target.to_string())
+    });
     let windows = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".into());
     if path.as_deref().is_some_and(|p| within(p, &windows)) {
         return None;

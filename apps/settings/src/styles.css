@@ -563,7 +563,7 @@ textarea:focus-visible {
   border-top: 1px solid var(--line);
 }
 
-/* Added folders and keywords, each on a line of its own. */
+/* Added folders, each on a line of its own. */
 .list-item {
   display: flex;
   align-items: center;
@@ -581,11 +581,6 @@ textarea:focus-visible {
   text-align: start;
 }
 
-.list-form {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-
 .text-input {
   flex: 1;
   width: 100%;
@@ -597,14 +592,6 @@ textarea:focus-visible {
   color: inherit;
   font: inherit;
   font-size: 12px;
-}
-
-.text-input-short {
-  flex: 0 0 90px;
-}
-
-.text-input[aria-invalid="true"] {
-  border-color: #ff453a;
 }
 
 .quotes-field {

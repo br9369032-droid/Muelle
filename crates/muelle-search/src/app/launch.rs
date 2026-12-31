@@ -499,7 +499,10 @@ impl App {
         if self.config.learn {
             self.record("", &target);
         }
-        if kind == Kind::App && !crate::input::key_down(VK_SHIFT) {
+        if kind == Kind::App
+            && !crate::input::key_down(VK_SHIFT)
+            && target.starts_with(r"shell:AppsFolder\")
+        {
             Action::OpenApp(target)
         } else {
             Action::Open(target)
@@ -707,7 +710,13 @@ impl App {
         } else {
             Choice::Pin(target.to_string())
         }];
-        if let Some(path) = shell::file_behind(target) {
+        // A system tool's target is the file itself, not a shortcut to it.
+        let behind = shell::file_behind(target).or_else(|| {
+            std::path::Path::new(target)
+                .is_file()
+                .then(|| target.to_string())
+        });
+        if let Some(path) = behind {
             if launchpad::is_runnable(&path) {
                 items.push(Choice::RunAsAdmin(path.clone()));
             }

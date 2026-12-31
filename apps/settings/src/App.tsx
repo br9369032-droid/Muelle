@@ -573,7 +573,7 @@ export function App() {
           shortcutsFolder: _folder,
           ...defaults
         }) =>
-          // The folders and keywords the user added are theirs, too.
+          // The folders the user added are theirs, too.
           update(
             config?.search
               ? {
@@ -582,7 +582,6 @@ export function App() {
                     ...defaults.search,
                     folders: config.search.folders,
                     excludedFolders: config.search.excludedFolders,
-                    keywords: config.search.keywords,
                   },
                 }
               : defaults,

@@ -1,5 +1,5 @@
-//! The search window's text, in the language Muelle shows. `{text}`, `{site}`
-//! and `{list}` are replaced when the text is used. What the user types to
+//! The search window's text, in the language Muelle shows. `{text}` and
+//! `{list}` are replaced when the text is used. What the user types to
 //! ask for something (`define`, `in:`) is the same in every language.
 
 use muelle_config::Language;
@@ -69,16 +69,9 @@ pub struct Strings {
     pub definition: &'static str,
     pub definition_copy: &'static str,
     pub calculator: &'static str,
-    pub website: &'static str,
-    pub web: &'static str,
-    pub quick_search: &'static str,
 
     pub application: &'static str,
     pub press_enter_to_copy: &'static str,
-    pub open_in_browser: &'static str,
-    pub search_the_web: &'static str,
-    pub search_for: &'static str,
-    pub search_site_for: &'static str,
 
     pub dictionary_missing: &'static str,
     pub dictionary_missing_note: &'static str,
@@ -204,9 +197,7 @@ mod tests {
         for language in [En, Es, Fr, De, Zh, ZhTw, Hi, Ar, Bn, Pt, Ru, Ko, Fa, Tr, It] {
             let s = for_language(language);
             for (text, placeholders) in [
-                (s.search_for, &["{text}"][..]),
-                (s.search_site_for, &["{site}", "{text}"]),
-                (s.no_definition, &["{text}"]),
+                (s.no_definition, &["{text}"][..]),
                 (s.no_files_contain, &["{text}"]),
                 (s.similar, &["{list}"]),
                 (s.no_results, &["{text}"]),

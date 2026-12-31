@@ -152,21 +152,8 @@ export type StartIcon = "tile" | "logo";
 export type Appearance =
   "auto" | "light" | "dark" | "frosted" | "clear" | "liquidGlass";
 export type SearchMonitor = "mouse" | "active" | "primary";
-export type SearchEngine =
-  | "google"
-  | "bing"
-  | "duckduckgo"
-  | "brave"
-  | "ecosia"
-  | "startpage"
-  | "custom";
 export type SearchStyle = "spotlight" | "launchpad" | "both";
 export type SearchTheme = "dock" | "windows" | "light" | "dark";
-export interface SearchKeyword {
-  word: string;
-  url: string;
-}
-
 /** Mirrors `muelle_config::SearchConfig`. */
 export interface SearchConfig {
   enabled: boolean;
@@ -193,8 +180,6 @@ export interface SearchConfig {
   showContents: boolean;
   showDefinitions: boolean;
   showCalculator: boolean;
-  showAddresses: boolean;
-  showWebSearch: boolean;
   contentResults: number;
   learn: boolean;
   standardFolders: Record<
@@ -205,10 +190,6 @@ export interface SearchConfig {
   excludedFolders: string[];
   hiddenFiles: boolean;
   refreshMinutes: number;
-  engine: SearchEngine;
-  customSearch: string;
-  keywordsEnabled: boolean;
-  keywords: SearchKeyword[];
 }
 
 /** The ranges `muelle_config` keeps these settings within. */
