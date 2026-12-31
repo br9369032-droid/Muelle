@@ -10,8 +10,6 @@ pub(crate) use card::{label, moved_to_drag};
 pub use placement::{
     Placement, Sizes, card_spans, cards_length, place_card, popup_origin, reserve_cards,
 };
-#[cfg(test)]
-
 /// Only for card-owned trees: no brushes from the Dock/asset cache enter them.
 /// Detach first, then explicitly release surfaces on the shared compositor.
 pub(crate) fn close_tree(root: &windows::UI::Composition::ContainerVisual) {

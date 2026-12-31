@@ -235,7 +235,6 @@ mod tests {
             let sizes = Sizes {
                 tight,
                 status_columns: 3,
-                ..Sizes::default()
             };
             cards_length(&DockWidget::ALL, 48.0, edge, sizes)
         };

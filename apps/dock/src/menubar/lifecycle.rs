@@ -838,10 +838,6 @@ impl MenuBar {
         self.refresh(gfx)
     }
 
-    /// Whether a bar is there to be read, not hidden for a full-screen app.
-    pub fn is_present(&self) -> bool {
-        self.visible || self.mirrors.iter().any(|bar| bar.visible)
-    }
 
     pub fn set_accessories_enabled(&mut self, gfx: &Gfx, enabled: bool) -> Result<()> {
         if self.accessories_enabled == enabled {

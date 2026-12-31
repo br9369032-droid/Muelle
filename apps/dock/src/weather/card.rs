@@ -234,22 +234,6 @@ impl Drop for Card {
     }
 }
 
-pub(super) fn add(
-    gfx: &Gfx,
-    root: &ContainerVisual,
-    brush: &CompositionSurfaceBrush,
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-) -> Result<()> {
-    let sprite = gfx.compositor.CreateSpriteVisual()?;
-    sprite.SetBrush(brush)?;
-    sprite.SetSize(Vector2::new(w, h))?;
-    sprite.SetOffset(Vector3::new(x, y, 0.0))?;
-    root.Children()?.InsertAtTop(&sprite)?;
-    Ok(())
-}
 pub(crate) fn label(
     gfx: &Gfx,
     root: &ContainerVisual,

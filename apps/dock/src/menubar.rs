@@ -186,7 +186,6 @@ const HIDE_MS: u32 = 130;
 // Recovery only; normal completion comes from the compositor, not this timer.
 const HIDE_FALLBACK_MS: u32 = HIDE_MS + 250;
 const HIDE_ANIMATION_DONE: u32 = WM_APP + 29;
-pub(crate) const ISLAND_EXPANDED_WIDTH: f32 = 440.0;
 const BUBBLE_VERTICAL_INSET: f32 = 2.5;
 const BUBBLE_MUSIC_WIDTH: f32 = 164.0;
 const PANEL_GAP: f32 = 5.0;
