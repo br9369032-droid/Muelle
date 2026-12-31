@@ -1512,7 +1512,7 @@ impl App {
         }
         if self.launch.is_some() {
             let (x, y) = self.point(lparam);
-            if let Some(slot) = self.launch.as_ref().map(|l| l.screen().at(x, y)).flatten()
+            if let Some(slot) = self.launch.as_ref().and_then(|l| l.screen().at(x, y))
                 && matches!(
                     slot,
                     crate::launchpad::Slot::GridView | crate::launchpad::Slot::ListView
