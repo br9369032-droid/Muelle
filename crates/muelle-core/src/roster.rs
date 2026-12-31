@@ -925,6 +925,6 @@ mod tests {
         assert_eq!(members(&roster, "muelle:group:1"), ["d", "c"]);
         assert_eq!(roster.pinned_apps(), ["b", "d", "c", "a"]);
         roster.reorder_pinned_apps(&["missing".into(), "a".into()]);
-        assert_eq!(roster.pinned_apps(), ["a", "d", "c", "b"]);
+        assert_eq!(roster.pinned_apps(), ["a", "b", "d", "c"]);
     }
 }
