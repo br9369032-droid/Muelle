@@ -521,23 +521,23 @@ export const loadWallpaperPreview = () => {
   }
   return wallpaperRequest;
 };
-let wallpaperSelectionRequest: Promise<number | null> | undefined;
-/** Share overlapping reads from StrictMode or quick section navigation. */
-export const loadWallpaperSelection = () => {
-  if (wallpaperSelectionRequest) return wallpaperSelectionRequest;
-  const request = invoke<number | null>("wallpaper_selection").finally(() => {
-    if (wallpaperSelectionRequest === request) {
-      wallpaperSelectionRequest = undefined;
-    }
-  });
-  wallpaperSelectionRequest = request;
-  return request;
-};
-export const applyWallpaper = async (id: number) => {
-  await invoke<void>("apply_wallpaper", { id });
+export interface WallpaperItem {
+  name: string;
+  preview: string | null;
+  current: boolean;
+}
+/** Imported wallpapers from the portable data folder; previews are data URIs. */
+export const listWallpapers = () =>
+  invoke<WallpaperItem[]>("list_wallpapers");
+/** Pick a local picture and copy it into the gallery; cancel returns the list. */
+export const importWallpaper = () =>
+  invoke<WallpaperItem[]>("import_wallpaper");
+export const applyWallpaper = async (name: string) => {
+  await invoke<void>("apply_wallpaper", { name });
   wallpaperRequest = undefined;
-  wallpaperSelectionRequest = undefined;
 };
+export const deleteWallpaper = (name: string) =>
+  invoke<WallpaperItem[]>("delete_wallpaper", { name });
 
 export interface WallpaperSlideshow {
   enabled: boolean;
@@ -562,7 +562,6 @@ export const setWallpaperSlideshow = async (
     progress,
   });
   wallpaperRequest = undefined;
-  wallpaperSelectionRequest = undefined;
   return state;
 };
 export interface SearchStatus {

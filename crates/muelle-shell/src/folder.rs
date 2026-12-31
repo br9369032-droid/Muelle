@@ -446,7 +446,7 @@ fn pick_in_apartment(
                 let images = HSTRING::from(images);
                 dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
                     pszName: PCWSTR(images.as_ptr()),
-                    pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.bmp"),
+                    pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.bmp;*.webp"),
                 }])?;
             }
             Pick::Text { texts, all } => {

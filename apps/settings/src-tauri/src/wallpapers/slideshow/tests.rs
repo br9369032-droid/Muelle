@@ -1,13 +1,12 @@
 use super::*;
-use crate::wallpapers::tests::{Directory, fetch};
-use std::cell::Cell;
+use crate::wallpapers::tests::Directory;
 mod desktop;
 
 #[test]
 #[ignore = "Read-only Windows slideshow diagnostics; no wallpaper or setting changes"]
 fn native_current_slideshow_diagnostics() -> Result<(), String> {
     with_desktop(|desktop| {
-        let root = gallery_dir()?;
+        let root = gallery_dir();
         eprintln!("status={:?}", unsafe { desktop.GetStatus() });
         let mut options = DESKTOP_SLIDESHOW_OPTIONS::default();
         let mut tick = 0;
@@ -46,75 +45,64 @@ fn intervals_are_bounded_and_unknown_values_cannot_reach_windows() {
 
 #[test]
 fn only_the_gallery_source_is_owned_not_other_windows_slideshows() {
-    let root = Path::new(r"C:\Users\User\AppData\Local\Muelle\Wallpapers");
+    let root = Path::new(r"C:\Muelle\data\wallpapers");
     assert!(owns(root, &[root.to_path_buf()]));
     assert!(owns(
         root,
-        &[root.join("desktop-01.jpg"), root.join("desktop-24.jpg")]
+        &[root.join("mine.jpg"), root.join("other.png")]
     ));
     assert!(!owns(root, &[]));
     for path in [
-        root.join("other.jpg"),
-        root.join("../desktop-01.jpg"),
-        PathBuf::from(r"C:\Photos\desktop-01.jpg"),
+        root.join("notes.txt"),
+        root.join("sub/photo.jpg"),
+        root.join("../photo.jpg"),
+        PathBuf::from(r"C:\Photos\photo.jpg"),
     ] {
-        assert!(!owns(root, &[root.join("desktop-01.jpg"), path]));
+        assert!(!owns(root, &[root.join("mine.jpg"), path]));
     }
 }
 
 #[test]
-fn partial_downloads_never_activate_and_retry_reuses_verified_images_offline() -> Result<(), String>
-{
+fn rotation_uses_imported_images_and_refuses_an_empty_gallery() -> Result<(), String> {
     let root = Directory::new();
-    let downloads = Cell::new(0);
     let result = prepare(
         &root.0,
-        |asset, file| {
-            downloads.set(downloads.get() + 1);
-            if asset.id == 3 {
-                return Err("offline".into());
-            }
-            fetch(asset, file)
-        },
-        |_| panic!("must not activate a partial gallery"),
+        |_| panic!("must not activate an empty gallery"),
         |_| {},
     );
-    assert_eq!(result, Err("Preparing wallpaper 3: offline".into()));
-    assert_eq!(downloads.get(), 3);
-    let activated = Cell::new(false);
+    assert!(result.is_err());
+    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    for name in ["b.jpg", "a.png", "notes.txt"] {
+        std::fs::write(root.0.join(name), b"x").map_err(|e| e.to_string())?;
+    }
+    let mut completed = Vec::new();
     prepare(
         &root.0,
-        |asset, file| {
-            assert!(asset.id >= 3, "verified downloads must be reused");
-            fetch(asset, file)
-        },
         |paths| {
-            assert_eq!(paths.len(), catalog::all()?.len());
+            assert_eq!(
+                paths,
+                [root.0.join("a.png"), root.0.join("b.jpg")].as_slice()
+            );
             assert!(owns(&root.0, paths));
-            activated.set(true);
             Ok(())
         },
-        |_| {},
+        |progress| completed.push((progress.completed, progress.total)),
     )?;
-    assert!(activated.get());
-    prepare(
-        &root.0,
-        |_, _| panic!("offline cache must not fetch"),
-        |_| Ok(()),
-        |_| {},
-    )?;
+    assert_eq!(completed, [(2, 2)]);
     Ok(())
 }
 
 #[test]
-fn native_shell_array_round_trips_only_verified_catalog_files_without_changing_windows()
+fn native_shell_array_round_trips_imported_files_without_changing_windows()
 -> Result<(), String> {
     let _apartment = Apartment::new()?;
     let root = Directory::new();
-    let mut completed = Vec::new();
+    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    for name in ["one.jpg", "two.png"] {
+        std::fs::write(root.0.join(name), b"x").map_err(|e| e.to_string())?;
+    }
     prepare(
         &root.0,
-        fetch,
         |paths| {
             let items = shell_items(paths)?;
             let read = items_paths(&items)?;
@@ -129,13 +117,8 @@ fn native_shell_array_round_trips_only_verified_catalog_files_without_changing_w
             assert!(owns(&root.0, &read));
             Ok(())
         },
-        |progress| completed.push((progress.completed, progress.total)),
+        |_| {},
     )?;
-    let count = catalog::all()?.len();
-    assert_eq!(
-        completed,
-        (1..=count).map(|done| (done, count)).collect::<Vec<_>>()
-    );
     Ok(())
 }
 
@@ -196,28 +179,5 @@ fn verification_allows_transient_shell_state_but_is_bounded_and_checks_timing() 
         |duration| waits.push(duration),
     )?;
     assert!(waits.is_empty(), "confirmed state should never wait");
-    Ok(())
-}
-
-#[test]
-fn persistent_windows_images_reuse_an_old_cache_without_network_or_deleting_other_files()
--> Result<(), String> {
-    let old = Directory::new();
-    let persistent = Directory::new();
-    let asset = entry(1)?;
-    let cached = cache::materialize(asset, &old.0, fetch)?;
-    let current = cache::materialize(asset, &persistent.0, |asset, output| {
-        assert!(cache::copy_cached(asset, &old.0, output)?);
-        Ok(())
-    })?;
-    assert_eq!(
-        std::fs::read(cached).map_err(|error| error.to_string())?,
-        std::fs::read(&current).map_err(|error| error.to_string())?
-    );
-    // Removing the ordinary app cache cannot break Windows' persistent source.
-    drop(old);
-    cache::materialize(asset, &persistent.0, |_, _| {
-        panic!("verified source is offline")
-    })?;
     Ok(())
 }

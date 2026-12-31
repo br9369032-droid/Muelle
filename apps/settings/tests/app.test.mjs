@@ -12,9 +12,13 @@ import { transformWithEsbuild } from "vite";
 // Exercise the actual App and controls without WebView, registry, network or timers.
 // Compilation alone cannot catch a conditional accidentally rendered as JSX text.
 const source = fileURLToPath(new URL("../src/", import.meta.url));
-const wallpaperCount = JSON.parse(
-  readFileSync(new URL("../wallpapers/catalog.json", import.meta.url), "utf8"),
-).length;
+// The local gallery lists imported files; the mock offers twelve of them.
+const wallpaperItems = (current) =>
+  Array.from({ length: 12 }, (_, index) => ({
+    name: `wallpaper-${String(index + 1).padStart(2, "0")}.jpg`,
+    preview: "data:image/jpeg;base64,AA",
+    current: current === index + 1,
+  }));
 const require = createRequire(import.meta.url);
 const compiled = new Map();
 for (const file of readdirSync(source).filter((name) => /\.tsx?$/.test(name))) {
@@ -86,8 +90,6 @@ const base = {
     showContents: true,
     showDefinitions: true,
     showCalculator: true,
-    showAddresses: true,
-    showWebSearch: true,
     contentResults: 3,
     learn: true,
     standardFolders: {
@@ -102,15 +104,6 @@ const base = {
     excludedFolders: [],
     hiddenFiles: false,
     refreshMinutes: 2,
-    engine: "google",
-    customSearch: "",
-    keywordsEnabled: true,
-    keywords: [
-      {
-        word: "yt",
-        url: "https://www.youtube.com/results?search_query={query}",
-      },
-    ],
   },
 };
 const settle = async () => {
@@ -147,6 +140,7 @@ function fixture(
   const gallery = section === "gallery";
   const making = section === "mascotMaker";
   const wallpaperCalls = [],
+    wallpaperDeletes = [],
     wallpaperPreviews = [],
     slideshowCalls = [],
     clockPicks = [],
@@ -278,13 +272,30 @@ function fixture(
             iconPicks.push({ ...args });
             if (galleryNative.iconProblem) throw galleryNative.iconProblem;
             return galleryNative.icon ?? null;
-          case "wallpaper_selection":
-            return typeof galleryNative.selection === "function"
-              ? galleryNative.selection()
-              : (galleryNative.selection ?? null);
+          case "list_wallpapers": {
+            if (galleryNative.wallpapers)
+              return typeof galleryNative.wallpapers === "function"
+                ? galleryNative.wallpapers()
+                : galleryNative.wallpapers;
+            const selection =
+              typeof galleryNative.selection === "function"
+                ? galleryNative.selection()
+                : galleryNative.selection;
+            return selection?.then
+              ? selection.then((id) => wallpaperItems(id))
+              : wallpaperItems(selection);
+          }
+          case "import_wallpaper":
+            return galleryNative.importWallpaper?.() ?? wallpaperItems(null);
+          case "delete_wallpaper":
+            wallpaperDeletes.push({ ...args });
+            return (
+              galleryNative.deleteWallpaper?.(args.name) ??
+              wallpaperItems(null).filter((item) => item.name !== args.name)
+            );
           case "apply_wallpaper":
             wallpaperCalls.push({ ...args });
-            return galleryNative.apply?.(args.id);
+            return galleryNative.apply?.(args.name);
           case "wallpaper_slideshow":
             return typeof galleryNative.slideshow === "function"
               ? galleryNative.slideshow()
@@ -371,7 +382,6 @@ function fixture(
     effects.length = 0;
     return gallery
       ? WallpaperGallery({
-          texts: texts[loaded.language],
           onApplied: (preview) => wallpaperPreviews.push(preview),
         })
         : making
@@ -405,6 +415,7 @@ function fixture(
     module: (name) => load(path.join(source, name)),
     themes: nativeWindow.themes,
     wallpaperCalls,
+    wallpaperDeletes,
     wallpaperPreviews,
     slideshowCalls,
     clockPicks,
@@ -579,20 +590,22 @@ test("each section renders only its own controls, in every language and visibili
     }
 });
 
-// Address wallpaper choices by ID, independent of their visual column order.
+// Address wallpaper choices by file name, independent of visual order.
 const wallpaperButtons = (view) =>
   [...elements(view.body())]
     .filter(
-      (node) => node.type === "button" && "data-wallpaper-id" in node.props,
+      (node) => node.type === "button" && "data-wallpaper-name" in node.props,
     )
-    .sort(
-      (a, b) => a.props["data-wallpaper-id"] - b.props["data-wallpaper-id"],
+    .sort((a, b) =>
+      a.props["data-wallpaper-name"].localeCompare(
+        b.props["data-wallpaper-name"],
+      ),
     );
 
 const rotationToggle = (view) =>
   [...elements(view.body())].find(
     (node) =>
-      node.props.label === texts.en.wallpaperAutomatic &&
+      node.props.label === "自动轮换壁纸" &&
       typeof node.props.onChange === "function",
   );
 
@@ -604,14 +617,13 @@ test("rotation offers exactly 1 through 10 minutes and does not silently change 
     await view.mount();
     const selector = [...elements(view.body())].find(
       (node) =>
-        node.props.label === texts[language].wallpaperInterval &&
+        node.props.label === "轮换间隔" &&
         typeof node.props.onChange === "function",
     );
     assert.deepEqual(
       selector.props.options.map((option) => option.value),
       Array.from({ length: 10 }, (_, index) => String(index + 1)),
     );
-    assert.equal(texts[language].wallpaperIntervalOptions.length, 10);
     assert.ok(
       selector.props.options.every((option) => option.label.length > 0),
     );
@@ -621,7 +633,7 @@ test("rotation offers exactly 1 through 10 minutes and does not silently change 
       "an older interval must not be displayed as a different active interval",
     );
     assert.deepEqual(view.slideshowCalls, []);
-    view.change(texts[language].wallpaperInterval, "10");
+    view.change("轮换间隔", "10");
     await settle();
     assert.deepEqual(view.slideshowCalls, [
       { enabled: true, intervalMinutes: 10 },
@@ -653,8 +665,8 @@ test("preparing rotation serializes rapid changes and only shows the confirmed s
       }),
   });
   await view.mount();
-  view.change(texts.en.wallpaperAutomatic, true);
-  view.change(texts.en.wallpaperAutomatic, true);
+  view.change("自动轮换壁纸", true);
+  view.change("自动轮换壁纸", true);
   await wallpaperButtons(view)[0].props.onClick();
   assert.deepEqual(view.slideshowCalls, [
     { enabled: true, intervalMinutes: 4 },
@@ -679,17 +691,17 @@ test("rotation failure reads back Windows and offers retry without pretending it
     },
   });
   await view.mount();
-  view.change(texts.en.wallpaperAutomatic, true);
+  view.change("自动轮换壁纸", true);
   await settle();
   assert.equal(rotationToggle(view).props.checked, false);
   assert.equal(rotationToggle(view).props.disabled, false);
   assert.ok(
     renderToStaticMarkup(view.body()).includes(
-      texts.en.wallpaperSlideshowError,
+      "自动轮换设置失败，请重试。",
     ),
   );
   fail = false;
-  view.button(texts.en.saveRetry);
+  view.button("重试");
   await settle();
   assert.equal(rotationToggle(view).props.checked, true);
   assert.equal(
@@ -706,12 +718,12 @@ test("a confirmed slideshow remains enabled when its auxiliary selection read fa
     },
   });
   await view.mount();
-  view.change(texts.en.wallpaperAutomatic, true);
+  view.change("自动轮换壁纸", true);
   await settle();
   assert.equal(rotationToggle(view).props.checked, true);
   assert.ok(
     !renderToStaticMarkup(view.body()).includes(
-      texts.en.wallpaperSlideshowError,
+      "自动轮换设置失败，请重试。",
     ),
   );
 });
@@ -726,12 +738,12 @@ test("a failed command recovered by native readback shows the actual state witho
     },
   });
   await view.mount();
-  view.change(texts.en.wallpaperAutomatic, true);
+  view.change("自动轮换壁纸", true);
   await settle();
   assert.equal(rotationToggle(view).props.checked, true);
   assert.ok(
     !renderToStaticMarkup(view.body()).includes(
-      texts.en.wallpaperSlideshowError,
+      "自动轮换设置失败，请重试。",
     ),
   );
   assert.equal(view.slideshowCalls.length, 1);
@@ -748,7 +760,7 @@ test("gallery preparation reports verified image progress and ignores a finished
     },
   });
   const cleanup = await view.mount();
-  view.change(texts.en.wallpaperAutomatic, true);
+  view.change("自动轮换壁纸", true);
   report({ completed: 12, total: 24 });
   assert.ok(renderToStaticMarkup(view.body()).includes("12/24"));
   finish({ enabled: true, intervalMinutes: 10 });
@@ -769,14 +781,14 @@ test("a manual gallery choice stops rotation and an interval change does not cha
     },
   });
   await view.mount();
-  view.change(texts.en.wallpaperInterval, "3");
+  view.change("轮换间隔", "3");
   await settle();
   assert.deepEqual(view.slideshowCalls, [
     { enabled: true, intervalMinutes: 3 },
   ]);
   assert.deepEqual(view.wallpaperCalls, []);
   await wallpaperButtons(view)[2].props.onClick();
-  assert.deepEqual(view.wallpaperCalls, [{ id: 3 }]);
+  assert.deepEqual(view.wallpaperCalls, [{ name: "wallpaper-03.jpg" }]);
   assert.equal(rotationToggle(view).props.checked, false);
 });
 
@@ -792,16 +804,16 @@ test("an unavailable system read keeps rotation unknown and recovers with the re
   assert.equal(rotationToggle(view).props.checked, undefined);
   assert.ok(
     renderToStaticMarkup(view.body()).includes(
-      texts.en.wallpaperSlideshowError,
+      "自动轮换设置失败，请重试。",
     ),
   );
   fail = false;
-  view.button(texts.en.saveRetry);
+  view.button("重试");
   await settle();
   assert.equal(rotationToggle(view).props.checked, false);
   assert.ok(
     !renderToStaticMarkup(view.body()).includes(
-      texts.en.wallpaperSlideshowError,
+      "自动轮换设置失败，请重试。",
     ),
   );
   assert.deepEqual(view.slideshowCalls, []);
@@ -825,9 +837,8 @@ test("a late rotation snapshot cannot override a newer manual wallpaper choice",
   assert.equal(rotationToggle(view).props.checked, false);
 });
 
-test("the gallery bundles only offline previews and appears only inside Appearance", () => {
+test("the local gallery appears only inside Appearance and loads no remote images", () => {
   for (const language of Object.keys(texts)) {
-    assert.equal(texts[language].wallpaperNames.length, wallpaperCount);
     for (const section of [
       "appearance",
       "dock",
@@ -838,27 +849,64 @@ test("the gallery bundles only offline previews and appears only inside Appearan
     ]) {
       const view = fixture(section, { language });
       const html = renderToStaticMarkup(view.body());
+      // The gallery element itself only exists in Appearance; its imported
+      // pictures load from the data folder, never from the network.
       assert.equal(
-        (html.match(/class="wallpaper-choice"/g) ?? []).length,
-        section === "appearance" ? wallpaperCount : 0,
+        html.includes("导入壁纸"),
+        section === "appearance",
+        `${language}/${section}`,
       );
-      if (section === "appearance") {
-        assert.equal(
-          (html.match(/loading="lazy"/g) ?? []).length,
-          wallpaperCount,
-        );
+      if (section === "appearance")
         assert.doesNotMatch(
           html,
           /https?:\/\//,
           "opening the gallery never loads remote images",
         );
-      }
       assert.deepEqual(
         view.wallpaperCalls,
         [],
         "rendering must never change the desktop",
       );
     }
+  }
+});
+
+test("importing adds a picture and deleting asks once before removing it", async () => {
+  const view = fixture("gallery", {}, undefined, {
+    wallpapers: [],
+    importWallpaper: () => wallpaperItems(null).slice(0, 2),
+    deleteWallpaper: () => wallpaperItems(null).slice(1, 2),
+  });
+  const unmount = await view.mount();
+  try {
+    assert.ok(
+      renderToStaticMarkup(view.body()).includes(
+        "还没有导入的壁纸，点导入壁纸选一张图片",
+      ),
+    );
+    assert.equal(wallpaperButtons(view).length, 0);
+    await [...elements(view.body())]
+      .find(
+        (node) => node.type === "button" && node.props.children === "导入壁纸",
+      )
+      .props.onClick();
+    await settle();
+    assert.equal(wallpaperButtons(view).length, 2);
+    const remove = [...elements(view.body())].find(
+      (node) => node.props["aria-label"] === "删除 wallpaper-01.jpg",
+    );
+    remove.props.onClick();
+    assert.deepEqual(view.wallpaperDeletes, [], "first click only asks");
+    await [...elements(view.body())]
+      .find(
+        (node) => node.type === "button" && node.props.children === "确认删除",
+      )
+      .props.onClick();
+    await settle();
+    assert.deepEqual(view.wallpaperDeletes, [{ name: "wallpaper-01.jpg" }]);
+    assert.equal(wallpaperButtons(view).length, 1);
+  } finally {
+    unmount();
   }
 });
 
@@ -875,13 +923,13 @@ test("wallpapers follow the Windows selection and serialize rapid clicks until s
   try {
     assert.equal(
       wallpaperButtons(view).find((button) => button.props["aria-pressed"])
-        .props["data-wallpaper-id"],
-      3,
+        .props["data-wallpaper-name"],
+      "wallpaper-03.jpg",
     );
     const buttons = wallpaperButtons(view);
     const operation = buttons[3].props.onClick();
     await buttons[4].props.onClick(); // Simulate a second click before React repaints.
-    assert.deepEqual(view.wallpaperCalls, [{ id: 4 }]);
+    assert.deepEqual(view.wallpaperCalls, [{ name: "wallpaper-04.jpg" }]);
     assert.ok(wallpaperButtons(view).every((button) => button.props.disabled));
     assert.equal(view.wallpaperPreviews.length, 0);
     finish();
@@ -889,8 +937,8 @@ test("wallpapers follow the Windows selection and serialize rapid clicks until s
     await settle();
     assert.equal(
       wallpaperButtons(view).find((button) => button.props["aria-pressed"])
-        .props["data-wallpaper-id"],
-      4,
+        .props["data-wallpaper-name"],
+      "wallpaper-04.jpg",
     );
     assert.equal(view.wallpaperPreviews.length, 1);
     assert.ok(wallpaperButtons(view).every((button) => !button.props.disabled));
@@ -912,29 +960,32 @@ test("a rejected wallpaper change preserves the previous selection and can be re
     await wallpaperButtons(view)[8].props.onClick();
     assert.equal(
       wallpaperButtons(view).find((button) => button.props["aria-pressed"])
-        .props["data-wallpaper-id"],
-      2,
+        .props["data-wallpaper-name"],
+      "wallpaper-02.jpg",
     );
     assert.equal(view.wallpaperPreviews.length, 0);
     assert.match(renderToStaticMarkup(view.body()), /role="alert"/);
     assert.ok(
-      renderToStaticMarkup(view.body()).includes(texts.en.wallpaperApplyError),
+      renderToStaticMarkup(view.body()).includes("设置壁纸失败，请重试。"),
     );
     reject = false;
     await wallpaperButtons(view)[8].props.onClick();
     assert.doesNotMatch(renderToStaticMarkup(view.body()), /role="alert"/);
     assert.equal(
       wallpaperButtons(view).find((button) => button.props["aria-pressed"])
-        .props["data-wallpaper-id"],
-      9,
+        .props["data-wallpaper-name"],
+      "wallpaper-09.jpg",
     );
-    assert.deepEqual(view.wallpaperCalls, [{ id: 9 }, { id: 9 }]);
+    assert.deepEqual(view.wallpaperCalls, [
+      { name: "wallpaper-09.jpg" },
+      { name: "wallpaper-09.jpg" },
+    ]);
   } finally {
     unmount();
   }
 });
 
-test("a late initial wallpaper read cannot overwrite an explicit successful choice", async () => {
+test("a late initial wallpaper list still shows the Windows selection", async () => {
   let read;
   const view = fixture("gallery", {}, undefined, {
     selection: () =>
@@ -944,15 +995,21 @@ test("a late initial wallpaper read cannot overwrite an explicit successful choi
   });
   const unmount = await view.mount();
   try {
-    await wallpaperButtons(view)[11].props.onClick();
+    assert.equal(wallpaperButtons(view).length, 0);
     read(1);
     await settle();
     assert.equal(
       wallpaperButtons(view).find((button) => button.props["aria-pressed"])
-        .props["data-wallpaper-id"],
-      12,
+        .props["data-wallpaper-name"],
+      "wallpaper-01.jpg",
     );
-    assert.deepEqual(view.wallpaperCalls, [{ id: 12 }]);
+    await wallpaperButtons(view)[11].props.onClick();
+    assert.equal(
+      wallpaperButtons(view).find((button) => button.props["aria-pressed"])
+        .props["data-wallpaper-name"],
+      "wallpaper-12.jpg",
+    );
+    assert.deepEqual(view.wallpaperCalls, [{ name: "wallpaper-12.jpg" }]);
   } finally {
     unmount();
   }
@@ -2368,13 +2425,12 @@ test("search settings save the whole search group and leave the dock's alone", a
   });
 });
 
-test("reset keeps the folders and keywords the user added to search", async () => {
+test("reset keeps the folders the user added to search", async () => {
   const added = {
     ...base.search,
     width: 900,
     folders: ["D:\\Work"],
     excludedFolders: ["D:\\Old"],
-    keywords: [],
   };
   const view = fixture("system", { search: added });
   view.button(texts.en.resetButton);
@@ -2386,7 +2442,6 @@ test("reset keeps the folders and keywords the user added to search", async () =
   assert.equal(saved.width, base.search.width);
   assert.deepEqual(saved.folders, added.folders);
   assert.deepEqual(saved.excludedFolders, added.excludedFolders);
-  assert.deepEqual(saved.keywords, []);
 });
 
 test("Settings opens at the search page only when asked to", async () => {
@@ -2405,7 +2460,7 @@ test("Settings opens at the search page only when asked to", async () => {
 test("a recorded shortcut needs Ctrl, Alt or Win and a nameable key", () => {
   const view = fixture("search");
   view.render();
-  const { shortcutFrom, keywordFrom } = view.module("SearchSection.tsx");
+  const { shortcutFrom } = view.module("SearchSection.tsx");
   const press = (keyCode, ...held) =>
     shortcutFrom({
       keyCode,
@@ -2421,12 +2476,6 @@ test("a recorded shortcut needs Ctrl, Alt or Win and a nameable key", () => {
   assert.equal(press(65, "shift"), null);
   assert.equal(press(188, "ctrl"), null);
   assert.equal(press(115, "alt"), null);
-  assert.deepEqual(keywordFrom(" YT ", "https://a.com/{query}"), {
-    word: "yt",
-    url: "https://a.com/{query}",
-  });
-  assert.equal(keywordFrom("run", "C:\\x.exe {query}"), null);
-  assert.equal(keywordFrom("in:", "https://a.com/{query}"), null);
 });
 
 test("native WebView2 accelerator events record Alt+Space, reject invalid keys, and swallow trailing Space release", async () => {

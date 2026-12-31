@@ -1,16 +1,14 @@
-//! Offline previews, on-demand originals. Only an explicit choice changes Windows.
+//! Local wallpaper gallery: images the user imported, kept in the portable
+//! data folder. Nothing is downloaded; only an explicit choice changes Windows.
 
-mod cache;
-mod catalog;
 pub(crate) mod slideshow;
-
-use catalog::entry;
 
 use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 
+use serde::Serialize;
 use windows::{
     Win32::{
         Foundation::RPC_E_CHANGED_MODE,
@@ -81,79 +79,232 @@ fn with_desktop<T>(
     action(&desktop)
 }
 
-fn cache_dir() -> Result<PathBuf, String> {
-    Ok(muelle_config::data_dir().join("Wallpapers"))
+/// Imported wallpapers live here, inside the portable data folder. On Windows
+/// this is the same directory the old downloaded gallery used
+/// (`data/Wallpapers`), so images already there show up as imported.
+fn gallery_dir() -> PathBuf {
+    muelle_config::data_dir().join("wallpapers")
 }
 
-fn selected_path(root: &Path, current: &Path) -> Option<u8> {
-    catalog::all()
-        .ok()?
+const IMAGE_EXTENSIONS: [&str; 5] = ["jpg", "jpeg", "png", "bmp", "webp"];
+/// Previews are the file itself as a data URI; skip anything huge.
+const PREVIEW_LIMIT: u64 = 20 * 1024 * 1024;
+
+fn is_image_name(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            IMAGE_EXTENSIONS
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        })
+}
+
+fn mime(name: &str) -> &'static str {
+    match Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("bmp") => "image/bmp",
+        Some("webp") => "image/webp",
+        _ => "image/jpeg",
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperItem {
+    pub name: String,
+    pub preview: Option<String>,
+    pub current: bool,
+}
+
+/// Sorted image file names in the gallery; a missing folder is an empty gallery.
+fn image_names(root: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| is_image_name(name))
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
+fn image_paths(root: &Path) -> Vec<PathBuf> {
+    image_names(root)
         .iter()
-        .position(|asset| {
-            root.join(&asset.name)
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&current.to_string_lossy())
-        })
-        .map(|index| index as u8 + 1)
+        .map(|name| root.join(name))
+        .collect()
 }
 
-/// Read-only snapshot; an empty/multi-monitor/slideshow result is not a gallery selection.
-#[tauri::command]
-pub async fn wallpaper_selection() -> Result<Option<u8>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let root = cache_dir()?;
-        with_desktop(|desktop| {
-            let text = Text(
-                unsafe { desktop.GetWallpaper(PCWSTR::null()) }
-                    .map_err(|error| error.to_string())?,
-            );
-            if text.0.is_null() {
-                return Ok(None);
+fn list_in(root: &Path, current: Option<&Path>) -> Vec<WallpaperItem> {
+    use base64::Engine;
+    image_names(root)
+        .into_iter()
+        .map(|name| {
+            let path = root.join(&name);
+            let preview = std::fs::metadata(&path)
+                .ok()
+                .filter(|metadata| metadata.len() <= PREVIEW_LIMIT)
+                .and_then(|_| std::fs::read(&path).ok())
+                .map(|bytes| {
+                    format!(
+                        "data:{};base64,{}",
+                        mime(&name),
+                        base64::engine::general_purpose::STANDARD.encode(bytes)
+                    )
+                });
+            let current = current.is_some_and(|current| {
+                path.to_string_lossy()
+                    .eq_ignore_ascii_case(&current.to_string_lossy())
+            });
+            WallpaperItem {
+                name,
+                preview,
+                current,
             }
-            let path = unsafe { text.0.to_string() }.map_err(|error| error.to_string())?;
-            Ok(selected_path(&root, Path::new(&path)).or_else(|| {
-                slideshow::gallery_dir()
-                    .ok()
-                    .and_then(|root| selected_path(&root, Path::new(&path)))
-            }))
         })
+        .collect()
+}
+
+fn current_wallpaper() -> Option<PathBuf> {
+    with_desktop(|desktop| {
+        let text = Text(
+            unsafe { desktop.GetWallpaper(PCWSTR::null()) }
+                .map_err(|error| error.to_string())?,
+        );
+        if text.0.is_null() {
+            return Ok(None);
+        }
+        let path = unsafe { text.0.to_string() }.map_err(|error| error.to_string())?;
+        Ok((!path.is_empty()).then(|| PathBuf::from(path)))
+    })
+    .ok()
+    .flatten()
+}
+
+fn list_gallery() -> Vec<WallpaperItem> {
+    list_in(&gallery_dir(), current_wallpaper().as_deref())
+}
+
+/// Read-only snapshot of the imported wallpapers.
+#[tauri::command]
+pub async fn list_wallpapers() -> Result<Vec<WallpaperItem>, String> {
+    tauri::async_runtime::spawn_blocking(list_gallery)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// A plain file name inside the gallery, never a path the caller made up.
+fn resolve_name(root: &Path, name: &str) -> Result<PathBuf, String> {
+    let plain = !name.is_empty()
+        && !name.contains(['/', '\\'])
+        && Path::new(name)
+            .file_name()
+            .is_some_and(|file| file == name)
+        && is_image_name(name);
+    if !plain {
+        return Err("壁纸文件名不对".into());
+    }
+    Ok(root.join(name))
+}
+
+/// Copy `source` into the gallery without overwriting: `name-2.jpg`, `-3`, …
+fn import_into(root: &Path, source: &Path) -> Result<(), String> {
+    let name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("选的文件名不对")?;
+    if !is_image_name(name) {
+        return Err("请选择 jpg、png、bmp 或 webp 图片".into());
+    }
+    std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+    // Already in the gallery: importing it again would only duplicate it.
+    if source
+        .parent()
+        .is_some_and(|parent| {
+            parent
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&root.to_string_lossy())
+        })
+        && root.join(name).is_file()
+    {
+        return Ok(());
+    }
+    let stem = Path::new(name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("wallpaper");
+    let extension = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("jpg");
+    let mut candidate = root.join(name);
+    let mut suffix = 2;
+    while candidate.exists() {
+        candidate = root.join(format!("{stem}-{suffix}.{extension}"));
+        suffix += 1;
+    }
+    std::fs::copy(source, &candidate).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Pick a local picture and copy it into the gallery. Cancelling returns the
+/// unchanged list, so the UI never shows an error for it.
+#[tauri::command]
+pub async fn import_wallpaper(
+    window: tauri::WebviewWindow,
+) -> Result<Vec<WallpaperItem>, String> {
+    let owner = window
+        .hwnd()
+        .map(|hwnd| hwnd.0 as isize)
+        .unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(picked) = muelle_shell::folder::pick_image(owner, "图片") {
+            import_into(&gallery_dir(), Path::new(&picked))?;
+        }
+        Ok(list_gallery())
     })
     .await
     .map_err(|error| error.to_string())?
 }
 
-fn apply_at(
-    id: u8,
-    root: &Path,
-    fetch: impl FnOnce(&catalog::Wallpaper, &mut std::fs::File) -> Result<(), String>,
-    set: impl FnOnce(&Path) -> Result<(), String>,
-) -> Result<(), String> {
-    let asset = entry(id)?;
-    let path = cache::materialize(asset, root, fetch)?;
-    set(&path)
-}
-
-/// Only accepts a catalog ID, never a URL, caller-supplied path or executable.
+/// Only accepts a file name inside the gallery, never a caller-supplied path.
 #[tauri::command]
-pub async fn apply_wallpaper(id: u8) -> Result<(), String> {
-    entry(id)?;
+pub async fn apply_wallpaper(name: String) -> Result<(), String> {
     let guard = ApplyGuard::acquire()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
-        let persistent = slideshow::gallery_dir()?;
-        apply_at(
-            id,
-            &cache_dir()?,
-            |asset, output| {
-                if cache::copy_cached(asset, &persistent, output)? {
-                    return Ok(());
-                }
-                cache::download(asset, output)
-            },
-            set_static,
-        )?;
+        let path = resolve_name(&gallery_dir(), &name)?;
+        if !path.is_file() {
+            return Err("这张壁纸已经不在了".into());
+        }
+        set_static(&path)?;
         muelle_shell::dock_link::notify_wallpaper_changed();
         Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Deleting the current wallpaper only removes the gallery copy; Windows
+/// keeps showing it until another one is chosen.
+#[tauri::command]
+pub async fn delete_wallpaper(name: String) -> Result<Vec<WallpaperItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = resolve_name(&gallery_dir(), &name)?;
+        if path.is_file() {
+            std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+        }
+        Ok(list_gallery())
     })
     .await
     .map_err(|error| error.to_string())?

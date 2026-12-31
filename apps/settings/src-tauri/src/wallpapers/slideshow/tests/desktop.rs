@@ -135,10 +135,15 @@ fn native_activation_preserves_previous_timing_on_rejection_and_freezes_each_scr
 -> Result<(), String> {
     let _apartment = Apartment::new()?;
     let root = Directory::new();
-    let paths: Vec<_> = [1, 2]
+    std::fs::create_dir_all(&root.0).map_err(|e| e.to_string())?;
+    let paths: Vec<_> = ["one.jpg", "two.jpg"]
         .into_iter()
-        .map(|id| cache::materialize(entry(id)?, &root.0, fetch))
-        .collect::<Result<_, _>>()?;
+        .map(|name| {
+            let path = root.0.join(name);
+            std::fs::write(&path, b"x").map_err(|e| e.to_string())?;
+            Ok(path)
+        })
+        .collect::<Result<_, String>>()?;
     let state = Rc::new(RefCell::new(State {
         tick: 120_000,
         current: paths.clone(),

@@ -1,4 +1,5 @@
 //! Windows owns the schedule, including sleep/battery behavior. No Muelle timer.
+//! The rotation source is the imported gallery itself (`data/wallpapers`).
 use super::*;
 use serde::Serialize;
 use windows::Win32::UI::Shell::{
@@ -8,13 +9,9 @@ use windows::Win32::UI::Shell::{
 
 const DEFAULT_MINUTES: u32 = 4;
 const INTERVALS: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+/// Bound even a slideshow configured by another app; no scans or hashes here.
+const MAX_SLIDESHOW_IMAGES: usize = 512;
 
-/// These become Windows' background source, in the portable data folder.
-/// Moving the Muelle folder breaks the slideshow source until it is set
-/// again in Settings; nothing is written outside the folder.
-pub(super) fn gallery_dir() -> Result<PathBuf, String> {
-    Ok(muelle_config::data_dir().join("Wallpapers").join("slideshow"))
-}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,14 +42,23 @@ fn owns(root: &Path, paths: &[PathBuf]) -> bool {
         return true;
     }
     !paths.is_empty()
-        && paths.len() <= catalog::all().map_or(0, <[_]>::len)
-        && paths.iter().all(|path| selected_path(root, path).is_some())
+        && paths.len() <= MAX_SLIDESHOW_IMAGES
+        && paths.iter().all(|path| {
+            path.parent().is_some_and(|parent| {
+                parent
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&root.to_string_lossy())
+            }) && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_image_name)
+        })
 }
 
 fn items_paths(items: &IShellItemArray) -> Result<Vec<PathBuf>, String> {
     // Bound even a slideshow configured by another app; no scans or hashes here.
     let count = unsafe { items.GetCount() }.map_err(|error| error.to_string())?;
-    if count == 0 || count > catalog::all()?.len() as u32 {
+    if count == 0 || count > MAX_SLIDESHOW_IMAGES as u32 {
         return Ok(Vec::new());
     }
     (0..count)
@@ -103,7 +109,7 @@ fn snapshot(desktop: &IDesktopWallpaper, root: &Path) -> Result<Slideshow, Strin
 #[tauri::command]
 pub async fn wallpaper_slideshow() -> Result<Slideshow, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        with_desktop(|desktop| snapshot(desktop, &gallery_dir()?))
+        with_desktop(|desktop| snapshot(desktop, &gallery_dir()))
     })
     .await
     .map_err(|error| error.to_string())?
@@ -133,23 +139,17 @@ fn shell_items(paths: &[PathBuf]) -> Result<IShellItemArray, String> {
 
 fn prepare(
     root: &Path,
-    mut fetch: impl FnMut(&catalog::Wallpaper, &mut std::fs::File) -> Result<(), String>,
     activate: impl FnOnce(&[PathBuf]) -> Result<(), String>,
     mut progress: impl FnMut(Progress),
 ) -> Result<(), String> {
-    let assets = catalog::all()?;
-    let mut paths = Vec::with_capacity(assets.len());
-    for asset in assets {
-        paths.push(
-            cache::materialize(asset, root, |asset, file| fetch(asset, file))
-                .map_err(|error| format!("Preparing wallpaper {}: {error}", asset.id))?,
-        );
-        progress(Progress {
-            completed: paths.len(),
-            total: assets.len(),
-        });
+    let paths = image_paths(root);
+    if paths.is_empty() {
+        return Err("还没有导入的壁纸，先导入几张再开自动轮换".into());
     }
-    // No desktop writes until every image is verified and available offline.
+    progress(Progress {
+        completed: paths.len(),
+        total: paths.len(),
+    });
     activate(&paths).map_err(|error| format!("Activating Windows slideshow: {error}"))
 }
 
@@ -246,25 +246,12 @@ pub async fn set_wallpaper_slideshow(
     let guard = ApplyGuard::acquire()?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
-        let root = gallery_dir()?;
+        let root = gallery_dir();
         with_desktop(|desktop| {
             let before = snapshot(desktop, &root)?;
             if enabled && !before.enabled {
-                // Lazily construct ONE short-lived HTTP client only if cache
-                // materialization actually needs a download. Nothing at startup.
-                let mut client = None;
                 prepare(
                     &root,
-                    |asset, file| {
-                        if cache::copy_cached(asset, &cache_dir()?, file)? {
-                            return Ok(());
-                        }
-                        let client = match &client {
-                            Some(client) => client,
-                            None => client.insert(cache::client()?),
-                        };
-                        cache::download_with(client, asset, file)
-                    },
                     |paths| start(desktop, paths, tick),
                     |state| {
                         let _ = progress.send(state);
