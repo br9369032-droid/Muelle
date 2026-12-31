@@ -26,7 +26,7 @@ pub struct Texts {
     /// The place and the message of each scene, in `Scene`'s order.
     pub scenes: [(&'static str, &'static str); Scene::ALL.len()],
     /// Two closing notes for each mascot, in the order of `character`.
-    pub notes: [[&'static str; 2]; 7],
+    pub notes: [[&'static str; 2]; 6],
 }
 
 pub fn text() -> &'static Texts {
@@ -77,14 +77,13 @@ fn of(language: Language) -> &'static Texts {
 
 pub fn character(character: MascotCharacter) -> usize {
     match character {
-        MascotCharacter::Crab => 0,
-        MascotCharacter::Cat => 1,
-        MascotCharacter::Fox => 2,
-        MascotCharacter::Capybara => 3,
-        MascotCharacter::Mochi => 4,
+        MascotCharacter::Cat => 0,
+        MascotCharacter::Fox => 1,
+        MascotCharacter::Capybara => 2,
+        MascotCharacter::Mochi => 3,
         // The girl's notes suit anyone.
-        MascotCharacter::Girl | MascotCharacter::Custom => 5,
-        MascotCharacter::Santa => 6,
+        MascotCharacter::Girl | MascotCharacter::Custom => 4,
+        MascotCharacter::Santa => 5,
     }
 }
 

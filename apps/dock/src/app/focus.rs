@@ -1,5 +1,5 @@
 //! Concentration with the mascot: started from a right click on it or on the
-//! Dock, the time left shows where the phrase goes, the mascot works at its
+//! Dock, the time left shows on the menu bar, the mascot works at its
 //! laptop meanwhile and celebrates the end, and a short break follows. One
 //! wake-up a minute while it runs; nothing otherwise.
 
@@ -61,8 +61,7 @@ impl App {
             .checked_sub(START)
             .and_then(|index| LENGTHS.get(index as usize))
             .map(|&length| Session::new(length, Instant::now()));
-        self.focus_changed()?;
-        self.focus_card_changed()
+        self.focus_changed()
     }
 
     /// Whether the mascot is at work.
@@ -74,11 +73,6 @@ impl App {
     /// What it reads now, if there is a session.
     pub(super) fn focus_label(&self) -> Option<String> {
         self.focus.map(|session| session.label(Instant::now()))
-    }
-
-    /// Whether the Dock lends it a card, for lack of a menu bar.
-    pub(super) fn focus_needs_card(&self) -> bool {
-        self.focus.is_some() && self.menubar.is_none()
     }
 
     /// A minute went by, or the computer woke up.
@@ -93,13 +87,10 @@ impl App {
         let ended = session.advance(Instant::now());
         if ended == Some(Ended::All) {
             self.focus = None;
-            self.focus_changed()?;
-            return self.focus_card_changed();
+            return self.focus_changed();
         }
         self.focus_changed()?;
         if ended == Some(Ended::Focus) {
-            // The break it was going to remind of has come.
-            self.moments.rested();
             if let Some(place) = self.dock_edge().filter(|_| self.can_perform()) {
                 self.perform(Act::Updated, place);
             } else {
@@ -128,17 +119,7 @@ impl App {
         if let Some(bar) = &mut self.menubar {
             bar.set_focus_label(&self.gfx, label)?;
         }
-        self.sync_dock_quote();
         self.sync_companion();
-        Ok(())
-    }
-
-    /// Without a menu bar, the card comes and goes with the session.
-    fn focus_card_changed(&mut self) -> Result<()> {
-        if self.menubar.is_none() {
-            self.refresh_dock()?;
-            self.hide_if_unused()?;
-        }
         Ok(())
     }
 

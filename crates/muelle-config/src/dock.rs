@@ -119,7 +119,6 @@ pub enum DockPosition {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum MascotCharacter {
-    Crab,
     Cat,
     Fox,
     Capybara,
@@ -144,35 +143,6 @@ pub enum GenieSpeed {
     #[default]
     #[serde(other)]
     Fast,
-}
-
-/// A card at the Dock's end, after the apps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum DockWidget {
-    Clock,
-    Media,
-    Status,
-    Monitor,
-    Shelf,
-    Quote,
-    Accessories,
-    /// A card from a newer version; ignored.
-    #[serde(other)]
-    Unknown,
-}
-
-impl DockWidget {
-    /// Every card, in the order they first appear.
-    pub const ALL: [Self; 7] = [
-        Self::Clock,
-        Self::Media,
-        Self::Monitor,
-        Self::Shelf,
-        Self::Quote,
-        Self::Accessories,
-        Self::Status,
-    ];
 }
 
 /// Which apps open their window previews while hovered. A click on an app

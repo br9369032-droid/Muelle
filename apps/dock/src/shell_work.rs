@@ -40,9 +40,7 @@ pub enum SettingsPage {
     /// Wherever it was, or its first page.
     #[default]
     Any,
-    /// The Island page.
-    Island,
-    /// The phrases, on the menu bar page or among the Dock's cards.
+    /// The menu bar page.
     MenuBar,
     Dock,
     /// The date on the desktop.
@@ -122,9 +120,6 @@ impl Action {
                 command.arg(format!("--display-point={},{}", point.0, point.1));
                 match page {
                     SettingsPage::Any => {}
-                    SettingsPage::Island => {
-                        command.args(["--section", "island"]);
-                    }
                     SettingsPage::MenuBar => {
                         command.args(["--section", "menubar"]);
                     }
@@ -379,14 +374,14 @@ mod tests {
                 point: (-1050, -200)
             }
         ));
-        let island = Action::Settings {
-            page: SettingsPage::Island,
+        let menubar = Action::Settings {
+            page: SettingsPage::MenuBar,
             point: (0, 0),
         };
         assert!(matches!(
-            read_action(serde_json::to_vec(&island)?.as_slice())?,
+            read_action(serde_json::to_vec(&menubar)?.as_slice())?,
             Action::Settings {
-                page: SettingsPage::Island,
+                page: SettingsPage::MenuBar,
                 ..
             }
         ));

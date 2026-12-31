@@ -26,9 +26,7 @@ fn mount(fixture: &mut Fixture) -> Result<Place> {
     )?;
     view.set_motion(true)?;
     app.companion.view = Some(view);
-    app.companion.on_bar = true;
     app.companion.due = Some(Instant::now() + Duration::from_secs(3));
-    app.companion.next_trip = Some(Instant::now() + Duration::from_secs(50));
     Ok(place)
 }
 
@@ -61,7 +59,6 @@ fn native_switcher_freezes_deadlines_ignores_queued_ticks_and_resumes_the_remain
     let before = Instant::now() - Duration::from_secs(30);
     app.companion.paused_at = Some(before);
     app.companion.due = Some(before + Duration::from_secs(2));
-    app.companion.next_trip = Some(before + Duration::from_secs(10));
     app.switching = false;
     assert!(app.reuse_companion(place, 1.0)?);
     assert!(app.companion.paused_at.is_none());
@@ -77,12 +74,6 @@ fn native_switcher_freezes_deadlines_ignores_queued_ticks_and_resumes_the_remain
         .ok_or_else(|| anyhow::anyhow!("resumed deadline"))?
         .saturating_duration_since(Instant::now());
     assert!(remaining > Duration::from_millis(1800) && remaining <= Duration::from_secs(2));
-    let trip = app
-        .companion
-        .next_trip
-        .ok_or_else(|| anyhow::anyhow!("next trip"))?
-        .saturating_duration_since(Instant::now());
-    assert!(trip > Duration::from_secs(9) && trip <= Duration::from_secs(10));
     let resumed = app.companion.due;
     assert!(app.reuse_companion(place, 1.0)?);
     assert_eq!(
@@ -118,7 +109,7 @@ fn native_still_mascot_puts_its_laptop_away_with_the_work() -> Result<()> {
 
 #[test]
 #[ignore = "Owned offscreen windows only; no real switcher, focus or system preferences"]
-fn native_paused_mascot_waits_for_bar_space_and_disposes_on_opt_out() -> Result<()> {
+fn native_paused_mascot_waits_and_disposes_on_opt_out() -> Result<()> {
     let _queue = queue()?;
     let mut fixture = Fixture::new()?;
     let place = mount(&mut fixture)?;
@@ -126,9 +117,7 @@ fn native_paused_mascot_waits_for_bar_space_and_disposes_on_opt_out() -> Result<
     app.switching = true;
     app.sync_companion();
     app.switching = false;
-    // This fixture has no menu bar: keep the retained view hidden, not on the Dock.
     app.sync_companion();
-    assert!(app.companion.on_bar);
     assert!(
         app.companion
             .view
@@ -161,37 +150,30 @@ fn native_paused_mascot_waits_for_bar_space_and_disposes_on_opt_out() -> Result<
     app.postcards.mailbox = Some(mailbox);
     app.sync_companion();
     assert!(app.companion.view.is_none());
-    assert!(
-        app.companion.paused_at.is_none()
-            && app.companion.due.is_none()
-            && app.companion.wake.is_none()
-    );
+    assert!(app.companion.paused_at.is_none() && app.companion.due.is_none());
     Ok(())
 }
 
 #[test]
 #[ignore = "Owned offscreen windows only; no real switcher, focus or system preferences"]
-fn native_focus_borrows_a_dock_card_only_while_it_runs() -> Result<()> {
+fn native_focus_session_items_follow_the_session() -> Result<()> {
     use crate::focus::{LENGTHS, Phase, Session};
-    use muelle_config::DockWidget;
     let _queue = queue()?;
     let mut fixture = Fixture::new()?;
     let app = &mut fixture.app;
-    app.config.dock_quote = false;
-    assert!(app.menubar.is_none() && !app.shown_widgets().contains(&DockWidget::Quote));
+    assert!(app.menubar.is_none());
     // Title, 25 and 50 minutes; then the time left and the way out.
     assert_eq!(app.focus_items().len(), 3);
     let start = Instant::now();
     app.focus = Some(Session::new(LENGTHS[0], start));
-    assert!(app.focusing() && app.shown_widgets().contains(&DockWidget::Quote));
+    assert!(app.focusing());
     assert_eq!(app.focus_items().len(), 2);
     // Its break shows too, but the mascot is no longer at work.
     if let Some(session) = &mut app.focus {
         session.advance(start + Duration::from_secs(25 * 60));
         assert_eq!(session.phase(), Phase::Break);
     }
-    assert!(!app.focusing() && app.shown_widgets().contains(&DockWidget::Quote));
+    assert!(!app.focusing());
     app.focus = None;
-    assert!(!app.shown_widgets().contains(&DockWidget::Quote));
     Ok(())
 }

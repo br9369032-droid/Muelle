@@ -20,8 +20,8 @@ use windows::Win32::{
 use crate::{mascot, menubar::MenuBar, moments};
 
 use super::{
-    APP_BADGES_CHANGED, ATTENTION_HOPS, App, BIN_CHANGED, BIN_QUERY, BIN_STATE, BREAK_CHECK_MS,
-    BREAK_TIMER, Bounce, CHARGING_AGAIN, Entry, HIDE_DELAY_MS, HIDE_TIMER, MAIN_WINDOW,
+    APP_BADGES_CHANGED, ATTENTION_HOPS, App, BIN_CHANGED, BIN_QUERY, BIN_STATE, Bounce,
+    CHARGING_AGAIN, Entry, HIDE_DELAY_MS, HIDE_TIMER, MAIN_WINDOW,
     MASCOT_POLL_MS, MASCOT_TIMER, QUIET_CHANGED, RUNNING_LAUNCH_HOPS, Role, WELCOME_DELAY_MS,
     WELCOME_RETRY_MS, WELCOME_TIMER, WELCOME_TRIES, window_of,
 };
@@ -270,7 +270,7 @@ impl App {
         }
     }
 
-    /// The dock's inner rim, for the crab to walk on. An auto-hidden
+    /// The dock's inner rim, for the mascot to walk on. An auto-hidden
     /// dock comes up for the act and goes down after it, as the macOS Dock
     /// does when something asks for attention.
     pub(super) fn dock_edge(&self) -> Option<mascot::Place> {
@@ -343,29 +343,20 @@ impl App {
         Ok(())
     }
 
-    /// A moment found by the menu bar (an AI plan's figure): the crab comes
-    /// out under that provider.
+    /// A moment found by the menu bar: the mascot comes out under it.
     pub(super) fn take_bar_cue(&mut self) {
         let cue = self.menubar.as_mut().and_then(MenuBar::take_cue);
         let Some((act, point)) = cue else {
             return;
         };
-        // An AI plan's moment belongs under its figure in the island; the
-        // network's comes to the dock when the bar does not show.
-        let place = if matches!(act, mascot::Act::Offline | mascot::Act::Online) {
-            self.under_or_dock(point)
-        } else {
-            point.map(|point| mascot::Place::Under {
-                x: point.x,
-                top: point.y,
-            })
-        };
+        // The network's moment comes to the dock when the bar does not show.
+        let place = self.under_or_dock(point);
         if let Some(place) = place {
             self.perform(act, place);
         }
     }
 
-    /// The charger plugged in or out, or energy saver turned on: the crab walks
+    /// The charger plugged in or out, or energy saver turned on: the mascot walks
     /// along the dock. Only on the change itself, never at startup.
     pub(super) fn power_moment(&mut self) {
         self.refresh_companion_motion();
@@ -374,7 +365,6 @@ impl App {
             muelle_shell::system::energy_saver_on(),
         );
         let before = self.power_seen.replace(now);
-        self.sync_cards();
         let charging_allowed = self
             .charging_shown
             .is_none_or(|shown| shown.elapsed() >= CHARGING_AGAIN);
@@ -518,9 +508,8 @@ impl App {
     pub(super) fn sync_taskband(&mut self) {
         let window = HWND(MAIN_WINDOW.load(Ordering::Relaxed) as *mut _);
         crate::overlays::start(window);
-        let has_bell =
-            self.config.menu_bar_notifications && (self.config.menu_bar || self.config.dock_status);
-        if !has_bell && !self.config.claude_notice_sound() {
+        let has_bell = self.config.menu_bar_notifications && self.config.menu_bar;
+        if !has_bell {
             self.quiet = None;
         } else if self.quiet.is_none() {
             self.quiet = Some(muelle_shell::quiet::Watch::start(
@@ -562,7 +551,7 @@ impl App {
         Ok(())
     }
 
-    /// Brings the bells of the menu bar and the status card up to date.
+    /// Brings the menu bar bell up to date.
     pub(super) fn sync_bells(&mut self) -> Result<()> {
         let toasts = self
             .app_badges
@@ -572,7 +561,6 @@ impl App {
         if let Some(bar) = &mut self.menubar {
             bar.set_notifications(&self.gfx, toasts, silenced)?;
         }
-        self.refresh_dock_status_snapshot();
         Ok(())
     }
 
@@ -615,48 +603,6 @@ impl App {
             }
         }
         self.peek_for_attention(ATTENTION_HOPS * bounce::HOP_SECONDS)
-    }
-
-    /// Starts or stops the break reminder's minute (see `break_tick`).
-    pub(super) fn sync_break_timer(&mut self) {
-        // SAFETY: A timer on our own window.
-        unsafe {
-            if self.config.mascot && self.config.mascot_break_reminder {
-                SetTimer(Some(self.input), BREAK_TIMER, BREAK_CHECK_MS, None);
-            } else {
-                let _ = KillTimer(Some(self.input), BREAK_TIMER);
-                self.moments.rested();
-            }
-        }
-    }
-
-    /// Once a minute while the break reminder is on: after a long stretch
-    /// without a pause, the mascot yawns along the dock. Not during full
-    /// screen (a call, a film), which counts as the reminder's turn.
-    pub(super) fn break_tick(&mut self) -> Result<()> {
-        use windows::Win32::{
-            System::SystemInformation::GetTickCount,
-            UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
-        };
-        let mut last = LASTINPUTINFO {
-            cbSize: size_of::<LASTINPUTINFO>() as u32,
-            dwTime: 0,
-        };
-        // SAFETY: `last` has its size set and lives for the call.
-        let idle = if unsafe { GetLastInputInfo(&mut last) }.as_bool() {
-            // SAFETY: No arguments.
-            let now = unsafe { GetTickCount() };
-            std::time::Duration::from_millis(u64::from(now.wrapping_sub(last.dwTime)))
-        } else {
-            std::time::Duration::ZERO
-        };
-        if self.moments.break_due(idle, Instant::now())
-            && self.can_perform()
-            && let Some(place) = self.dock_edge()
-        {
-            self.perform(mascot::Act::Rest, place);
-        }
-        Ok(())
     }
 
     /// `until: None` is the bounce of an app being opened, which the user can

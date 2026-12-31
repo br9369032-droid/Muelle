@@ -53,7 +53,6 @@ fn fit(character: Character) -> Fit {
         arms,
     };
     match character {
-        Character::Crab => shades(5, 4, 6, 2, 0),
         Character::Cat => shades(8, 4, 6, 4, 1),
         Character::Fox => shades(6, 4, 6, 4, 2),
         // Its raised hands sit where the arms would.
@@ -477,14 +476,10 @@ impl Groove {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{
-        art::{Pet, color, pet, pose_image},
-        crab::{crab_grid, crab_marks},
-    };
+    use super::super::art::{Pet, color, pet, pose_image};
     use super::*;
 
-    const CHARACTERS: [Character; 7] = [
-        Character::Crab,
+    const CHARACTERS: [Character; 6] = [
         Character::Cat,
         Character::Fox,
         Character::Capybara,
@@ -496,23 +491,15 @@ mod tests {
     /// The character's face marks with `face`: what differs from its bare
     /// body.
     fn marks(character: Character, face: Face) -> Vec<(usize, usize)> {
-        let (with, without) = match pet(character) {
-            Some(pet) => (
+        let pet = pet(character);
+        let (with, without) = (
                 pet.grid(face, false),
                 Pet {
                     face: |_| (&[], &[]),
                     ..*pet
                 }
                 .grid(face, false),
-            ),
-            None => (crab_grid(face, false), {
-                let mut grid = crab_grid(Face::Neutral, false);
-                for &(row, column, _) in crab_marks(Face::Neutral) {
-                    grid[row][column] = b'o';
-                }
-                grid
-            }),
-        };
+        );
         let mut cells = Vec::new();
         for (y, (a, b)) in with.iter().zip(&without).enumerate() {
             for (x, (p, q)) in a.iter().zip(b).enumerate() {
@@ -531,7 +518,6 @@ mod tests {
         type Eyes = (std::ops::Range<usize>, [std::ops::Range<usize>; 2]);
         let eyes = |character| -> Option<Eyes> {
             Some(match character {
-                Character::Crab => (5..8, [5..10, 12..17]),
                 Character::Cat => (8..11, [5..9, 14..19]),
                 Character::Fox => (6..9, [5..9, 14..19]),
                 Character::Mochi => (6..9, [6..10, 13..18]),
@@ -547,10 +533,7 @@ mod tests {
             for glint in [false, true] {
                 let prop = prop_grid(character, glint);
                 for face in [Face::Neutral, face(character)] {
-                    let grid = match pet(character) {
-                        Some(pet) => pet.grid(face, false),
-                        None => crab_grid(face, false),
-                    };
+                    let grid = pet(character).grid(face, false);
                     for (row, column) in marks(character, face) {
                         let covered = prop[row + LIFT][column] != b'.';
                         let eye = rows.contains(&row)

@@ -249,6 +249,12 @@ pub async fn set_wallpaper_slideshow(
         let root = gallery_dir();
         with_desktop(|desktop| {
             let before = snapshot(desktop, &root)?;
+            if enabled && image_paths(&root).is_empty() {
+                return Ok(Slideshow {
+                    enabled: false,
+                    interval_minutes: before.interval_minutes,
+                });
+            }
             if enabled && !before.enabled {
                 prepare(
                     &root,

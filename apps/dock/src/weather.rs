@@ -1,5 +1,5 @@
-//! Retained Dock cards: their window, placement and drag. (The module keeps
-//! its historical name; the cards themselves are the clock, media and kin.)
+//! Retained cards: their window and placement. (The module keeps its
+//! historical name.)
 #[path = "weather/card.rs"]
 mod card;
 #[path = "weather/placement.rs"]
@@ -7,9 +7,7 @@ mod placement;
 pub(crate) use card::glass_tile;
 pub use card::{Card, Face, Key, event};
 pub(crate) use card::{label, moved_to_drag};
-pub use placement::{
-    Placement, Sizes, card_spans, cards_length, place_card, popup_origin, reserve_cards,
-};
+pub use placement::Placement;
 /// Only for card-owned trees: no brushes from the Dock/asset cache enter them.
 /// Detach first, then explicitly release surfaces on the shared compositor.
 pub(crate) fn close_tree(root: &windows::UI::Composition::ContainerVisual) {

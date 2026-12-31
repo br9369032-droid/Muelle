@@ -31,10 +31,11 @@ fn is_legacy_explorer_pin(id: &str) -> bool {
         .is_some_and(|aumid| aumid.eq_ignore_ascii_case(muelle_shell::pins::EXPLORER_APP_ID))
 }
 
-/// Replaces any `shell:AppsFolder\Microsoft.Windows.Explorer` pin imported by
-/// older versions (whose `explorer.exe` windows never carry that AUMID) with
-/// the built-in Explorer pin. Returns `(changed, enable_pin_explorer)`.
-fn migrate_legacy_explorer_pin(config: &mut Config, roster: &mut Roster) -> (bool, bool) {
+/// Replaces any legacy Explorer pin imported by older versions (whose
+/// `explorer.exe` windows never carry that AUMID) with a normal Explorer
+/// pin. Returns whether anything changed.
+fn migrate_legacy_explorer_pin(roster: &mut Roster) -> bool {
+    let explorer = explorer_id();
     let pinned_legacy: Vec<String> = roster
         .pinned_apps()
         .into_iter()
@@ -47,21 +48,23 @@ fn migrate_legacy_explorer_pin(config: &mut Config, roster: &mut Roster) -> (boo
         .cloned()
         .collect();
     if pinned_legacy.is_empty() && recent_legacy.is_empty() {
-        return (false, false);
+        return false;
     }
-    let was_pinned = !pinned_legacy.is_empty();
+    if !pinned_legacy.is_empty() && !roster.is_pinned(&explorer) {
+        let before = roster
+            .pinned()
+            .iter()
+            .find(|id| !is_legacy_explorer_pin(id))
+            .cloned();
+        roster.pin_before(&explorer, before.as_deref());
+    }
     for id in &pinned_legacy {
         roster.unpin(id);
     }
     for id in &recent_legacy {
         roster.forget_recent(id);
     }
-    let enable = was_pinned && !config.pin_explorer;
-    if enable {
-        config.pin_explorer = true;
-        apply_explorer_pin(roster, true);
-    }
-    (true, enable)
+    true
 }
 
 /// Saved settings or, on first launch, the defaults with the apps pinned to
@@ -94,38 +97,16 @@ pub(super) fn load_config() -> Config {
     }
 }
 
-/// Apply only Explorer's built-in pin, preserving the order of all other apps.
-pub(super) fn apply_explorer_pin(roster: &mut Roster, pinned: bool) {
-    let explorer = explorer_id();
-    if pinned {
-        let before = roster.pinned().iter().find(|id| **id != explorer).cloned();
-        roster.pin_before(&explorer, before.as_deref());
-    } else {
-        roster.unpin(&explorer);
-        roster.forget_recent(&explorer);
-    }
-}
-
 pub(super) fn roster_from(config: &Config) -> Roster {
-    let explorer = explorer_id();
-    let mut pinned = config.pinned.clone();
-    pinned.retain(|id| *id != explorer);
     let groups = config
         .groups
         .iter()
         .map(|group| Group {
             id: group.id.clone(),
-            apps: group
-                .apps
-                .iter()
-                .filter(|id| **id != explorer)
-                .cloned()
-                .collect(),
+            apps: group.apps.clone(),
         })
         .collect();
-    let mut roster = Roster::new(pinned, config.recent.clone()).with_groups(groups);
-    apply_explorer_pin(&mut roster, config.pin_explorer);
-    roster
+    Roster::new(config.pinned.clone(), config.recent.clone()).with_groups(groups)
 }
 
 pub(super) fn save_settings(roster: &Roster, config: &Config) {
@@ -189,8 +170,6 @@ pub(super) fn save_tray_order(config: &Config) {
 pub(super) fn fixed_item_preference(role: Role) -> Option<&'static str> {
     match role {
         Role::Start => Some("showStart"),
-        Role::Folder => Some("showDownloads"),
-        Role::Trash => Some("showTrash"),
         _ => None,
     }
 }
@@ -280,7 +259,6 @@ impl App {
             || config.dock_position_by_display != self.config.dock_position_by_display
             || config.dock_monitor != self.config.dock_monitor
             || config.dock_all_displays != self.config.dock_all_displays;
-        apply_explorer_pin(&mut self.roster, config.pin_explorer);
         self.slide.omega = config.dock_auto_hide_speed.omega();
         // Turned always visible (or the mascot turned on with it): hello.
         let greet = config.mascot
@@ -298,8 +276,6 @@ impl App {
             // A hidden dock comes out of its new edge on every display.
             self.apply_edge_settings();
         }
-        // The break reminder may have been turned on or off.
-        self.sync_break_timer();
         self.sync_taskband();
         if workspaces_changed {
             self.sync()?;
@@ -331,24 +307,11 @@ impl App {
         self.render()
     }
 
-    /// Migrates any legacy `shell:AppsFolder\Microsoft.Windows.Explorer` pin
-    /// left by older versions to the built-in Explorer pin and persists it.
+    /// Migrates any legacy Explorer pin left by older versions to a normal
+    /// Explorer pin and persists it.
     pub(super) fn migrate_legacy_explorer_pin(&mut self) {
-        let (changed, enable_pin_explorer) =
-            migrate_legacy_explorer_pin(&mut self.config, &mut self.roster);
-        if !changed {
-            return;
-        }
-        save_settings(&self.roster, &self.config);
-        // Settings owns this preference: only it changes on disk.
-        if enable_pin_explorer
-            && let Err(error) = muelle_config::update(&muelle_config::default_path(), |saved| {
-                let mut saved = saved.unwrap_or_else(|| self.config.clone());
-                saved.pin_explorer = true;
-                Ok(saved)
-            })
-        {
-            eprintln!("muelle: {error}");
+        if migrate_legacy_explorer_pin(&mut self.roster) {
+            save_settings(&self.roster, &self.config);
         }
     }
 
@@ -371,53 +334,23 @@ impl App {
     /// shows it again when it no longer does.
     /// Creates or removes the menu bar to match the settings.
     pub(super) fn apply_menu_bar_setting(&mut self) {
-        // Never from tests: it writes the real settings of Claude Code.
-        if !cfg!(test) {
-            crate::claude::sync_settings(self.config.claude_notices());
-        }
         let widgets = MenuBarWidgets {
-            island_style: self.config.menu_bar_island_style,
-            island_hover_expand: self.config.menu_bar_island_hover_expand,
-            music_visualizer: self.config.menu_bar_music_visualizer,
             notifications: self.config.menu_bar_notifications,
             system_monitor: self.config.menu_bar_system_monitor,
             circle: self.config.menu_bar_circle,
             circle_menu: self.config.menu_bar_circle_menu,
             icon: self.config.menu_bar_icon,
             window_tint: self.config.menu_bar_window_tint,
-            island: self.config.menu_bar_island,
-            island_position: self.config.menu_bar_island_position,
-            player_style: self.config.menu_bar_player_style,
             icon_size: self.config.menu_bar_icon_size.clamp(12, 18),
             icon_spacing: self.config.menu_bar_icon_spacing.clamp(4, 32),
             clock_format: self.config.menu_bar_clock_format,
             clock_size: self.config.menu_bar_clock_size.clamp(11, 16),
-            claude_notices: self.config.menu_bar_island_ai_notices,
-            island_merged: self.config.menu_bar_island_merged,
-            island_cover_tint: self.config.menu_bar_island_cover_tint,
-            island_dark_popups: self.config.menu_bar_island_dark_popups,
-            shelf: self.config.menu_bar_shelf,
         };
-        // With nowhere left to drop files on, the shelf's copies go.
-        if !self.config.shelf() {
-            crate::shelf::clear();
-        }
-        // Ensure the single shared media watcher is up to date before creating
-        // or updating the menu bar.
-        self.sync_media_watch();
-        self.sync_dock_status_watchers();
-        self.sync_shelf_listener();
         if !self.config.menu_bar {
             self.menubar = None;
         } else if self.menubar.is_none() {
-            let bar_media = self
-                .config
-                .menu_bar_music
-                .then(|| self.dock_media.watch.clone())
-                .flatten();
-            self.menubar = MenuBar::create_with_media(
+            self.menubar = MenuBar::create(
                 &self.gfx,
-                bar_media,
                 self.config.menu_bar_auto_hide,
                 widgets,
             )
@@ -425,13 +358,7 @@ impl App {
             .ok();
         }
         if let Some(bar) = &mut self.menubar {
-            let bar_media = self
-                .config
-                .menu_bar_music
-                .then(|| self.dock_media.watch.clone())
-                .flatten();
             bar.set_clock_target(self.config.menu_bar_clock_target.as_deref());
-            let quotes = crate::quote::Quotes::in_menu_bar(&self.config);
             let focus = self
                 .focus
                 .map(|session| session.label(std::time::Instant::now()));
@@ -439,16 +366,7 @@ impl App {
                 .set_tray_order(&self.gfx, &self.config.tray_order())
                 .and_then(|()| bar.set_auto_hide(self.config.menu_bar_auto_hide))
                 .and_then(|()| bar.set_smart_hide(self.config.menu_bar_smart_hide))
-                .and_then(|()| bar.set_media_watch(&self.gfx, bar_media))
-                .and_then(|()| {
-                    bar.set_local_music_state(
-                        &self.gfx,
-                        self.config.menu_bar_local_music,
-                        self.config.menu_bar_music_folder.as_deref(),
-                    )
-                })
                 .and_then(|()| bar.set_widgets(&self.gfx, widgets))
-                .and_then(|()| bar.set_quotes(&self.gfx, quotes))
                 .and_then(|()| bar.set_focus_label(&self.gfx, focus))
                 .and_then(|()| {
                     let picture = self
@@ -481,13 +399,10 @@ impl App {
                 eprintln!("muelle: barra superior: {error:#}");
             }
         }
-        // Whether the bar reads them for the Dock too is known only now.
-        self.sync_dock_accessories();
         self.sync_dock_moments();
         self.sync_menu_bar_displays();
         self.apply_edge_settings();
         self.sync_desktop_icons();
-        self.sync_cards();
     }
 
     /// Copies of the menu bar on the other displays, when chosen; run again
@@ -605,9 +520,6 @@ mod dock_preferences_tests {
             ..previous.clone()
         };
         assert!(dock_geometry_only(&previous, &next));
-        next.menu_bar_music = !previous.menu_bar_music;
-        assert!(!dock_geometry_only(&previous, &next));
-        next.menu_bar_music = previous.menu_bar_music;
         next.menu_bar = !previous.menu_bar;
         assert!(!dock_geometry_only(&previous, &next));
         next.menu_bar = previous.menu_bar;
@@ -707,7 +619,7 @@ mod dock_preferences_tests {
     }
 
     #[test]
-    fn removing_fixed_shortcuts_preserves_folders_pins_and_other_preferences() -> Result<()> {
+    fn hiding_the_start_shortcut_preserves_pins_and_other_preferences() -> Result<()> {
         struct Fixture(std::path::PathBuf);
         impl Drop for Fixture {
             fn drop(&mut self) {
@@ -721,22 +633,13 @@ mod dock_preferences_tests {
         )));
         let initial = Config {
             pinned: vec!["editor".into()],
-            pinned_folders: vec![muelle_config::PinnedFolder {
-                path: "C:\\Projects".into(),
-                ..Default::default()
-            }],
             mascot: false,
             ..Config::default()
         };
         muelle_config::save(&file.0, &initial)?;
-        let downloads = hide_fixed_item(&file.0, Role::Folder)?;
-        assert!(!downloads.show_downloads);
-        assert!(downloads.show_trash && downloads.show_start);
-        hide_fixed_item(&file.0, Role::Trash)?;
         let saved = hide_fixed_item(&file.0, Role::Start)?;
-        assert!(!saved.show_downloads && !saved.show_trash && !saved.show_start);
+        assert!(!saved.show_start);
         assert_eq!(saved.pinned, initial.pinned);
-        assert_eq!(saved.pinned_folders, initial.pinned_folders);
         assert!(!saved.mascot);
         let before = std::fs::read(&file.0)?;
         assert!(hide_fixed_item(&file.0, Role::App).is_err());
@@ -745,70 +648,19 @@ mod dock_preferences_tests {
     }
 
     #[test]
-    fn migrate_legacy_explorer_pin_replaces_apps_folder_entry_with_builtin_pin() {
+    fn migrate_legacy_explorer_pin_replaces_apps_folder_entry_with_normal_pin() {
         let explorer = explorer_id();
         let legacy = "shell:AppsFolder\\Microsoft.Windows.Explorer";
-
-        // Case 1: pin_explorer was disabled (e.g. user hid the duplicate) while
-        // the broken taskbar-imported Explorer pin stayed.
-        let mut config = Config {
+        let config = Config {
             pinned: vec!["chrome.exe".into(), legacy.into()],
             recent: vec![legacy.into()],
-            pin_explorer: false,
             ..Config::default()
         };
         let mut roster = roster_from(&config);
-        let (changed, enabled) = migrate_legacy_explorer_pin(&mut config, &mut roster);
-        assert!(changed && enabled);
-        assert!(config.pin_explorer);
+        assert!(migrate_legacy_explorer_pin(&mut roster));
         assert_eq!(roster.pinned(), [explorer.as_str(), "chrome.exe"]);
         assert!(roster.recent().is_empty());
-
-        // Case 2: pin_explorer was already enabled alongside the legacy pin.
-        let mut config = Config {
-            pinned: vec![legacy.into(), "chrome.exe".into()],
-            pin_explorer: true,
-            ..Config::default()
-        };
-        let mut roster = roster_from(&config);
-        let (changed, enabled) = migrate_legacy_explorer_pin(&mut config, &mut roster);
-        assert!(changed && !enabled);
-        assert_eq!(roster.pinned(), [explorer.as_str(), "chrome.exe"]);
-
-        // Case 3: no legacy pin; user's pin_explorer: false choice is preserved.
-        let mut config = Config {
-            pinned: vec!["chrome.exe".into()],
-            pin_explorer: false,
-            ..Config::default()
-        };
-        let mut roster = roster_from(&config);
-        let (changed, enabled) = migrate_legacy_explorer_pin(&mut config, &mut roster);
-        assert!(!changed && !enabled);
-        assert!(!config.pin_explorer);
-        assert_eq!(roster.pinned(), ["chrome.exe"]);
-    }
-
-    #[test]
-    fn explorer_preference_preserves_other_pins_and_follows_open_windows() {
-        let explorer = explorer_id();
-        let config = Config {
-            pinned: vec!["editor".into(), explorer.clone(), "browser".into()],
-            pin_explorer: false,
-            ..Config::default()
-        };
-        let mut roster = roster_from(&config);
-        assert_eq!(roster.pinned(), ["editor", "browser"]);
-        assert!(!roster.apps().iter().any(|app| app.id == explorer));
-        roster.sync(["editor", explorer.as_str()]);
-        assert!(roster.is_running(&explorer) && !roster.is_pinned(&explorer));
-        apply_explorer_pin(&mut roster, true);
-        assert_eq!(roster.pinned(), [explorer.as_str(), "editor", "browser"]);
-        apply_explorer_pin(&mut roster, false);
-        assert!(roster.is_running(&explorer) && !roster.is_pinned(&explorer));
-        roster.sync(["editor"]);
-        apply_explorer_pin(&mut roster, false);
-        assert!(!roster.apps().iter().any(|app| app.id == explorer));
-        assert!(!roster.recent().contains(&explorer));
+        assert!(!migrate_legacy_explorer_pin(&mut roster));
     }
 
     #[test]

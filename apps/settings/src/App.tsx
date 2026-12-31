@@ -15,9 +15,6 @@ import {
   type StartIcon,
   type GenieSpeed,
   type MascotCharacter,
-  type IslandStyle,
-  type IslandPosition,
-  type PlayerStyle,
   type ClockFormat,
   type Language,
   type WindowsPreferences,
@@ -45,8 +42,8 @@ import {
   loadConfig,
   loadWallpaperPreview,
   logError,
-  openRepository,
   diagnostics,
+  exportSettings,
   importSettings,
   pickClockTarget,
   pickFolder,
@@ -68,22 +65,16 @@ import {
 import {
   AccessoriesTilePreview,
   DisplaysTilePreview,
-  DockCardIcon,
-  DockCardsPreview,
   DockDensityPreview,
   DockIconPreview,
   DockItemPreview,
   DockPreview,
   HidingPreview,
   HoverPreview,
-  IslandPreview,
   MascotPreview,
   MenuIconPreview,
   MonitorTilePreview,
-  MusicTilePreview,
-  MusicVisualizerPreview,
   NotificationsTilePreview,
-  PlayerStylePreview,
   SettingIcon,
   SpeedPreview,
   ThemePreview,
@@ -91,20 +82,10 @@ import {
   TintSwatches,
 } from "./visuals";
 import { DesktopDateSettings } from "./DesktopDateSettings";
-import { FeatureSpotlight } from "./FeatureSpotlight";
 import { type SectionId, SectionIcon } from "./icons";
 import { SearchSection } from "./SearchSection";
 import { WallpaperGallery } from "./WallpaperGallery";
 import { MascotMaker } from "./MascotMaker";
-import { DockQuoteRows, QuotesCard } from "./QuotesCard";
-import {
-  type FeatureAnnouncement,
-  type SpotlightTarget,
-  SPOTLIGHT_ROTATE_MS,
-  loadDismissedAnnouncements,
-  pendingAnnouncements,
-  saveDismissedAnnouncements,
-} from "./whatsNew";
 import {
   type Texts,
   LANGUAGE_OPTIONS,
@@ -125,21 +106,13 @@ export function App() {
   // Keep the animation notice from flashing while the initial system read is pending.
   const animations = windowsPreferences?.animations ?? true;
   const [section, setSection] = useState<SectionId>("dock");
-  const [quotesTarget, setQuotesTarget] = useState(false);
-  const [spotlightTarget, setSpotlightTarget] =
-    useState<SpotlightTarget | null>(null);
-  const [dismissedAnnouncements, setDismissedAnnouncements] = useState<
-    string[]
-  >(() => loadDismissedAnnouncements());
-  const [announcementIndex, setAnnouncementIndex] = useState(0);
-  const [spotlightPaused, setSpotlightPaused] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [version, setVersion] = useState("");
   const [confirmingReset, setConfirmingReset] = useState(false);
-  const [projectError, setProjectError] = useState(false);
   const [diagnosticsState, setDiagnosticsState] = useState<
     "" | "copied" | "error"
   >("");
+  const [exportState, setExportState] = useState<"" | "copied" | "error">("");
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [importState, setImportState] = useState<
@@ -278,17 +251,16 @@ export function App() {
         setAutostartState(starts);
       })
       .catch((error) => alive && setFailed(String(error)));
-    // The search window's "settings" result opens this app at its page, and
-    // the island's menu at the Island page. The phrases' menus open the menu
-    // bar or the Dock page, at the phrases.
+    // The search window's "settings" result opens this app at its page.
     const openSection = (wanted: string | null) => {
       if (!alive) return;
-      if (wanted === "search" || wanted === "island" || wanted === "desktop")
+      if (
+        wanted === "search" ||
+        wanted === "desktop" ||
+        wanted === "menubar" ||
+        wanted === "dock"
+      )
         setSection(wanted);
-      if (wanted === "menubar" || wanted === "dock") {
-        setSection(wanted);
-        setQuotesTarget(true);
-      }
     };
     initialSection()
       .then(openSection)
@@ -334,13 +306,6 @@ export function App() {
     };
   }, [flushSettings]);
 
-  useEffect(() => {
-    if (!config || !quotesTarget) return;
-    document
-      .getElementById("quotes-settings")
-      ?.scrollIntoView({ block: "center" });
-    setQuotesTarget(false);
-  }, [config, section, quotesTarget]);
 
   // Shows the change at once and saves the latest value shortly after, so a
   // slider drag does not write the file on every pixel.
@@ -367,64 +332,6 @@ export function App() {
   );
 
   const showMascotMaker = makingMascot && Boolean(config?.mascot);
-  const activeAnnouncements = config
-    ? pendingAnnouncements(config, dismissedAnnouncements)
-    : [];
-
-  useEffect(() => {
-    if (activeAnnouncements.length <= 1 || spotlightPaused || !animations) {
-      return;
-    }
-    const id = window.setTimeout(() => {
-      setAnnouncementIndex((current) => current + 1);
-    }, SPOTLIGHT_ROTATE_MS);
-    return () => window.clearTimeout(id);
-  }, [
-    activeAnnouncements.length,
-    announcementIndex,
-    spotlightPaused,
-    animations,
-  ]);
-
-  const configLoaded = config !== null;
-  useEffect(() => {
-    if (!configLoaded || !spotlightTarget || typeof document === "undefined")
-      return;
-    const el = document.querySelector(
-      `[data-spotlight-target="${spotlightTarget}"]`,
-    );
-    if (!el) return;
-    const anchor = el.closest?.(".subrow") ?? el;
-    anchor.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    const settleTimer = window.setTimeout(() => {
-      anchor.scrollIntoView?.({ behavior: "smooth", block: "center" });
-      setSpotlightTarget(null);
-    }, 260);
-    return () => window.clearTimeout(settleTimer);
-  }, [configLoaded, spotlightTarget, section, showMascotMaker]);
-
-  const dismissAnnouncement = (id: string) => {
-    setDismissedAnnouncements((current) => {
-      if (current.includes(id)) return current;
-      const next = [...current, id];
-      saveDismissedAnnouncements(next);
-      return next;
-    });
-  };
-
-  const openAnnouncement = (item: FeatureAnnouncement) => {
-    dismissAnnouncement(item.id);
-    setSection(item.section);
-    if (item.target === "mascot-maker") {
-      setMakingMascot(true);
-      if (config && !config.mascot) {
-        update({ mascot: true }, true);
-      }
-    }
-    if (item.target) {
-      setSpotlightTarget(item.target);
-    }
-  };
 
   const activeCustomIndex = mascotDesign
     ? savedMascots.findIndex(
@@ -523,11 +430,17 @@ export function App() {
       });
   }, [flushSettings, importText]);
 
-  const showProject = useCallback(() => {
-    openRepository()
-      .then(() => setProjectError(false))
-      .catch(() => setProjectError(true));
-  }, []);
+
+  const runExport = useCallback(() => {
+    void flushSettings()
+      .then(() => exportSettings())
+      .then((text) => navigator.clipboard.writeText(text))
+      .then(() => setExportState("copied"))
+      .catch((error) => {
+        logError("export settings")(error);
+        setExportState("error");
+      });
+  }, [flushSettings]);
 
   // Two clicks: the first arms the button, the second resets. Pinned and
   // recent apps stay; they belong to the user, not to the settings.
@@ -615,11 +528,6 @@ export function App() {
       .then((target) => target && update({ menuBarClockTarget: target }))
       .catch((error) => setFailed(String(error)));
   };
-  const chooseMusicFolder = () => {
-    pickFolder(config.menuBarMusicFolder ?? null)
-      .then((folder) => folder && update({ menuBarMusicFolder: folder }))
-      .catch((error) => setFailed(String(error)));
-  };
   const chooseMenuIcon = () => {
     pickMenuIcon(config.menuBarIconFile ?? null, t.menuBarIconImages)
       .then((file) => {
@@ -635,17 +543,6 @@ export function App() {
   const menuIcon = config.menuBarIcon ?? "windows";
   const iconShown = config.menuBarCircle ?? true;
   const ownMenuBarTheme = config.menuBarAppearance != null;
-  // The island needs the menu bar and something to put in it.
-  const islandAvailable = config.menuBar && config.menuBarMusic;
-  const islandShown = islandAvailable && (config.menuBarIsland ?? true);
-  // Unless one was chosen, each style keeps its own place.
-  const islandPosition =
-    config.menuBarIslandPosition && config.menuBarIslandPosition !== "auto"
-      ? config.menuBarIslandPosition
-      : config.menuBarIslandStyle === "bubble"
-        ? "right"
-        : "center";
-  const playerShown = islandShown && config.menuBarMusic;
   const displays = windowsPreferences?.displays ?? [];
   const selectedDisplay = displays.find(
     (display) => display.id.toLowerCase() === config.dockMonitor?.toLowerCase(),
@@ -737,28 +634,6 @@ export function App() {
           ))}
         </nav>
         <footer className="sidebar-footer">
-          <FeatureSpotlight
-            t={t}
-            items={activeAnnouncements}
-            index={announcementIndex}
-            onSelect={openAnnouncement}
-            onDismiss={dismissAnnouncement}
-            onJump={setAnnouncementIndex}
-            onPauseChange={setSpotlightPaused}
-          />
-          <button type="button" className="project-link" onClick={showProject}>
-            <SettingIcon name="star" size={20} />
-            <span>
-              <strong>{t.githubTitle}</strong>
-              <span>{t.githubStar}</span>
-            </span>
-            <SettingIcon name="external" size={12} />
-          </button>
-          {projectError ? (
-            <p className="project-error" role="alert">
-              {t.githubError}
-            </p>
-          ) : null}
           <div className="sidebar-version">
             <span>Muelle</span>
             <span>{version ? `v${version}` : ""}</span>
@@ -1322,16 +1197,6 @@ export function App() {
                         ),
                       },
                       {
-                        value: "crab",
-                        label: t.mascotCrab,
-                        preview: (
-                          <MascotPreview
-                            character="crab"
-                            enabled={animations && config.mascot}
-                          />
-                        ),
-                      },
-                      {
                         value: "cat",
                         label: t.mascotCat,
                         preview: (
@@ -1434,7 +1299,7 @@ export function App() {
                 </SubRow>
                 <SubRow label="导入 / 导出吉祥物" stacked open={showMascotMaker}>
                   {showMascotMaker ? (
-                    <div data-spotlight-target="mascot-maker">
+                    <div>
                       <MascotMaker
                         t={t}
                         saved={mascotDesign}
@@ -1473,19 +1338,6 @@ export function App() {
                     checked={config.mascotAlwaysVisible ?? true}
                     onChange={(mascotAlwaysVisible) =>
                       update({ mascotAlwaysVisible })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.mascotBreak}
-                  hint={t.mascotBreakHint}
-                  open={config.mascot}
-                >
-                  <Toggle
-                    label={t.mascotBreak}
-                    checked={config.mascotBreakReminder ?? false}
-                    onChange={(mascotBreakReminder) =>
-                      update({ mascotBreakReminder })
                     }
                   />
                 </SubRow>
@@ -1533,191 +1385,6 @@ export function App() {
                   />
                 </Row>
               </Card>
-              {/* One card for every Dock card, in the order the Dock first shows
-                  them; what each one offers unfolds under it while it is on. */}
-              <Card title={t.dockCards}>
-                <DockCardsPreview config={config} wallpaper={wallpaper} />
-                <p className="cards-hint">{t.dockCardsHint}</p>
-                <Row
-                  icon={<DockCardIcon widget="clock" config={config} />}
-                  label={t.dockClock}
-                  hint={t.dockClockHint}
-                >
-                  <Toggle
-                    label={t.dockClock}
-                    checked={config.dockClock ?? false}
-                    onChange={(dockClock) => update({ dockClock })}
-                  />
-                </Row>
-                <Row
-                  icon={<DockCardIcon widget="media" config={config} />}
-                  label={t.dockMusic}
-                  hint={t.dockMusicHint}
-                >
-                  <Toggle
-                    label={t.dockMusic}
-                    checked={config.dockMusic ?? false}
-                    onChange={(dockMusic) => update({ dockMusic })}
-                  />
-                </Row>
-                <SubRow
-                  label={t.menuBarPlayerStyle}
-                  stacked
-                  open={config.dockMusic ?? false}
-                >
-                  <VisualChoices<PlayerStyle>
-                    label={t.menuBarPlayerStyle}
-                    hideLabel
-                    value={config.menuBarPlayerStyle ?? "classic"}
-                    options={[
-                      {
-                        value: "classic",
-                        label: t.menuBarPlayerStyleClassic,
-                        preview: (
-                          <PlayerStylePreview
-                            style="classic"
-                            wallpaper={wallpaper}
-                          />
-                        ),
-                      },
-                      {
-                        value: "card",
-                        label: t.menuBarPlayerStyleCard,
-                        preview: (
-                          <PlayerStylePreview
-                            style="card"
-                            wallpaper={wallpaper}
-                          />
-                        ),
-                      },
-                    ]}
-                    onChange={(menuBarPlayerStyle) =>
-                      update({ menuBarPlayerStyle })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.menuBarIslandDarkPopups}
-                  hint={t.menuBarIslandDarkPopupsHint}
-                  open={config.dockMusic ?? false}
-                >
-                  <Toggle
-                    label={t.menuBarIslandDarkPopups}
-                    checked={config.menuBarIslandDarkPopups ?? true}
-                    onChange={(menuBarIslandDarkPopups) =>
-                      update({ menuBarIslandDarkPopups })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.menuBarLocalMusic}
-                  hint={t.menuBarLocalMusicHint}
-                  open={config.dockMusic ?? false}
-                >
-                  <Toggle
-                    label={t.menuBarLocalMusic}
-                    checked={config.menuBarLocalMusic ?? true}
-                    onChange={(menuBarLocalMusic) =>
-                      update({ menuBarLocalMusic })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.menuBarMusicFolder}
-                  hint={
-                    config.menuBarMusicFolder ?? t.menuBarMusicFolderDefault
-                  }
-                  open={config.dockMusic ?? false}
-                >
-                  <div className="push-group">
-                    {config.menuBarMusicFolder ? (
-                      <button
-                        type="button"
-                        className="push"
-                        onClick={() => update({ menuBarMusicFolder: null })}
-                      >
-                        {t.menuBarMusicFolderReset}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="push"
-                      onClick={chooseMusicFolder}
-                    >
-                      {t.menuBarMusicFolderChoose}
-                    </button>
-                  </div>
-                </SubRow>
-                <Row icon={<DockCardIcon widget="monitor" config={config} />} label={t.dockSystemMonitor} hint={t.dockSystemMonitorHint}>
-                  <Toggle
-                    label={t.dockSystemMonitor}
-                    checked={config.dockSystemMonitor ?? false}
-                    onChange={(dockSystemMonitor) =>
-                      update({ dockSystemMonitor })
-                    }
-                  />
-                </Row>
-                <Row
-                  icon={<DockCardIcon widget="shelf" config={config} />}
-                  label={t.dockShelf}
-                  hint={t.dockShelfHint}
-                >
-                  <Toggle
-                    label={t.dockShelf}
-                    checked={config.dockShelf ?? false}
-                    onChange={(dockShelf) => update({ dockShelf })}
-                  />
-                </Row>
-                <DockQuoteRows t={t} config={config} update={update} />
-                <Row
-                  icon={<DockCardIcon widget="accessories" config={config} />}
-                  label={t.accessoryBattery}
-                  hint={t.dockAccessoriesHint}
-                >
-                  <Toggle
-                    label={t.accessoryBattery}
-                    checked={config.dockAccessories ?? false}
-                    onChange={(dockAccessories) => update({ dockAccessories })}
-                  />
-                </Row>
-                <Row
-                  icon={<DockCardIcon widget="status" config={config} />}
-                  label={t.dockStatus}
-                  hint={t.dockStatusHint}
-                >
-                  <Toggle
-                    label={t.dockStatus}
-                    checked={config.dockStatus ?? false}
-                    onChange={(dockStatus) => update({ dockStatus })}
-                  />
-                </Row>
-                <SubRow
-                  label={t.accessoryBattery}
-                  hint={t.accessoryBatteryHint}
-                  open={(config.dockStatus ?? false) && !config.dockAccessories}
-                >
-                  <Toggle
-                    label={t.accessoryBattery}
-                    checked={config.accessoryBattery ?? false}
-                    onChange={(accessoryBattery) =>
-                      update({ accessoryBattery })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.menuBarNotifications}
-                  hint={t.menuBarNotificationsHint}
-                  open={config.dockStatus ?? false}
-                >
-                  <Toggle
-                    label={t.menuBarNotifications}
-                    checked={config.menuBarNotifications ?? true}
-                    onChange={(menuBarNotifications) =>
-                      update({ menuBarNotifications })
-                    }
-                  />
-                </SubRow>
-              </Card>
               <Card>
                 <FeatureTiles label={t.dockItems} columns={4}>
                   <FeatureTile
@@ -1726,28 +1393,6 @@ export function App() {
                     preview={<DockItemPreview item="start" />}
                     checked={config.showStart ?? true}
                     onChange={(showStart) => update({ showStart })}
-                  />
-                  <FeatureTile
-                    key="explorer"
-                    label={t.pinExplorer}
-                    hint={t.pinExplorerHint}
-                    preview={<DockItemPreview item="explorer" />}
-                    checked={config.pinExplorer ?? true}
-                    onChange={(pinExplorer) => update({ pinExplorer })}
-                  />
-                  <FeatureTile
-                    key="downloads"
-                    label={t.showDownloads}
-                    preview={<DockItemPreview item="downloads" />}
-                    checked={config.showDownloads ?? true}
-                    onChange={(showDownloads) => update({ showDownloads })}
-                  />
-                  <FeatureTile
-                    key="trash"
-                    label={t.showTrash}
-                    preview={<DockItemPreview item="trash" />}
-                    checked={config.showTrash ?? true}
-                    onChange={(showTrash) => update({ showTrash })}
                   />
                 </FeatureTiles>
               </Card>
@@ -1971,14 +1616,6 @@ export function App() {
                 <SubRow label={t.menuBarContent} stacked open={config.menuBar}>
                   <FeatureTiles label={t.menuBarContent} hideLabel>
                     <FeatureTile
-                      key="music"
-                      label={t.menuBarMusic}
-                      hint={t.menuBarMusicHint}
-                      preview={<MusicTilePreview />}
-                      checked={config.menuBarMusic}
-                      onChange={(menuBarMusic) => update({ menuBarMusic })}
-                    />
-                    <FeatureTile
                       key="accessories"
                       label={t.accessoryBattery}
                       hint={t.accessoryBatteryHint}
@@ -2032,45 +1669,6 @@ export function App() {
                       update({ menuBarDimInactive })
                     }
                   />
-                </SubRow>
-                <SubRow
-                  label={t.menuBarLocalMusic}
-                  hint={t.menuBarLocalMusicHint}
-                  open={config.menuBar && config.menuBarMusic}
-                >
-                  <Toggle
-                    label={t.menuBarLocalMusic}
-                    checked={config.menuBarLocalMusic ?? true}
-                    onChange={(menuBarLocalMusic) =>
-                      update({ menuBarLocalMusic })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.menuBarMusicFolder}
-                  hint={
-                    config.menuBarMusicFolder ?? t.menuBarMusicFolderDefault
-                  }
-                  open={config.menuBar && config.menuBarMusic}
-                >
-                  <div className="push-group">
-                    {config.menuBarMusicFolder ? (
-                      <button
-                        type="button"
-                        className="push"
-                        onClick={() => update({ menuBarMusicFolder: null })}
-                      >
-                        {t.menuBarMusicFolderReset}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="push"
-                      onClick={chooseMusicFolder}
-                    >
-                      {t.menuBarMusicFolderChoose}
-                    </button>
-                  </div>
                 </SubRow>
                 <SubRow
                   label={t.clockTarget}
@@ -2148,7 +1746,6 @@ export function App() {
                       />
                     </Row>
                   </Card>
-                  <QuotesCard t={t} config={config} update={update} />
                   <Card title={t.menuBarExtras}>
                     <Row label={t.menuBarCircle}>
                       <Toggle
@@ -2267,211 +1864,6 @@ export function App() {
               onChange={update}
               wallpaper={wallpaper}
             />
-          ) : section === "island" ? (
-            <>
-              <Card title={t.groupBehavior}>
-                {islandAvailable ? null : (
-                  <p className="card-note row-hint">{t.islandNeeds}</p>
-                )}
-                <SubRow
-                  label={t.islandShow}
-                  hint={t.islandShowHint}
-                  open={islandAvailable}
-                >
-                  <Toggle
-                    label={t.islandShow}
-                    checked={config.menuBarIsland ?? true}
-                    onChange={(menuBarIsland) => update({ menuBarIsland })}
-                  />
-                </SubRow>
-                <SubRow label={t.islandPosition} open={islandShown}>
-                  <Segmented<IslandPosition>
-                    label={t.islandPosition}
-                    value={islandPosition}
-                    options={[
-                      { value: "left", label: t.islandPositionLeft },
-                      { value: "center", label: t.islandPositionCenter },
-                      { value: "right", label: t.islandPositionRight },
-                    ]}
-                    onChange={(menuBarIslandPosition) =>
-                      update({ menuBarIslandPosition })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.menuBarIslandAiNotices}
-                  hint={t.menuBarIslandAiNoticesHint}
-                  open={config.menuBar}
-                >
-                  <Toggle
-                    label={t.menuBarIslandAiNotices}
-                    checked={config.menuBarIslandAiNotices ?? true}
-                    onChange={(menuBarIslandAiNotices) =>
-                      update({ menuBarIslandAiNotices })
-                    }
-                  />
-                </SubRow>
-                <SubRow label={t.menuBarIslandAiNoticesSound} hint={t.menuBarIslandAiNoticesSoundHint} open={config.menuBar && (config.menuBarIslandAiNotices ?? true)}>
-                  <Toggle
-                    label={t.menuBarIslandAiNoticesSound}
-                    checked={config.menuBarIslandAiNoticesSound ?? false}
-                    onChange={(menuBarIslandAiNoticesSound) => update({ menuBarIslandAiNoticesSound })}
-                  />
-                </SubRow>
-                {/* Files dropped anywhere on the bar land on the shelf, with or without an island. */}
-                <SubRow
-                  label={t.menuBarShelf}
-                  hint={t.menuBarShelfHint}
-                  open={config.menuBar}
-                >
-                  <Toggle
-                    label={t.menuBarShelf}
-                    checked={config.menuBarShelf ?? false}
-                    onChange={(menuBarShelf) => update({ menuBarShelf })}
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.islandHoverExpand}
-                  hint={t.islandHoverExpandHint}
-                  open={islandShown}
-                >
-                  <Toggle
-                    label={t.islandHoverExpand}
-                    checked={config.menuBarIslandHoverExpand ?? false}
-                    onChange={(menuBarIslandHoverExpand) =>
-                      update({ menuBarIslandHoverExpand })
-                    }
-                  />
-                </SubRow>
-                <SubRow
-                  label={t.musicVisualizer}
-                  hint={t.musicVisualizerHint}
-                  open={playerShown}
-                >
-                  <div className="toggle-with-preview">
-                    <MusicVisualizerPreview
-                      on={config.menuBarMusicVisualizer ?? false}
-                    />
-                    <Toggle
-                      label={t.musicVisualizer}
-                      checked={config.menuBarMusicVisualizer ?? false}
-                      onChange={(menuBarMusicVisualizer) =>
-                        update({ menuBarMusicVisualizer })
-                      }
-                    />
-                  </div>
-                </SubRow>
-              </Card>
-              {islandShown ? (
-                <Card title={t.appearance}>
-                  <SubRow label={t.islandStyle} stacked open={islandShown}>
-                    <VisualChoices<IslandStyle>
-                      label={t.islandStyle}
-                      hideLabel
-                      value={config.menuBarIslandStyle}
-                      options={[
-                        {
-                          value: "notch",
-                          label: t.islandStyleNotch,
-                          preview: (
-                            <IslandPreview
-                              style="notch"
-                              wallpaper={wallpaper}
-                            />
-                          ),
-                        },
-                        {
-                          value: "bubble",
-                          label: t.islandStyleBubble,
-                          preview: (
-                            <IslandPreview
-                              style="bubble"
-                              wallpaper={wallpaper}
-                            />
-                          ),
-                        },
-                      ]}
-                      onChange={(menuBarIslandStyle) =>
-                        update({ menuBarIslandStyle })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.menuBarIslandMerged}
-                    hint={t.menuBarIslandMergedHint}
-                    open={islandShown && config.menuBarIslandStyle !== "bubble"}
-                  >
-                    <Toggle
-                      label={t.menuBarIslandMerged}
-                      checked={config.menuBarIslandMerged ?? true}
-                      onChange={(menuBarIslandMerged) => update({ menuBarIslandMerged })}
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.menuBarIslandCoverTint}
-                    hint={t.menuBarIslandCoverTintHint}
-                    open={islandShown}
-                  >
-                    <Toggle
-                      label={t.menuBarIslandCoverTint}
-                      checked={config.menuBarIslandCoverTint ?? false}
-                      onChange={(menuBarIslandCoverTint) =>
-                        update({ menuBarIslandCoverTint })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.menuBarIslandDarkPopups}
-                    hint={t.menuBarIslandDarkPopupsHint}
-                    open={islandShown}
-                  >
-                    <Toggle
-                      label={t.menuBarIslandDarkPopups}
-                      checked={config.menuBarIslandDarkPopups ?? true}
-                      onChange={(menuBarIslandDarkPopups) =>
-                        update({ menuBarIslandDarkPopups })
-                      }
-                    />
-                  </SubRow>
-                  <SubRow
-                    label={t.menuBarPlayerStyle}
-                    stacked
-                    open={playerShown}
-                  >
-                    <VisualChoices<PlayerStyle>
-                      label={t.menuBarPlayerStyle}
-                      hideLabel
-                      value={config.menuBarPlayerStyle ?? "classic"}
-                      options={[
-                        {
-                          value: "classic",
-                          label: t.menuBarPlayerStyleClassic,
-                          preview: (
-                            <PlayerStylePreview
-                              style="classic"
-                              wallpaper={wallpaper}
-                            />
-                          ),
-                        },
-                        {
-                          value: "card",
-                          label: t.menuBarPlayerStyleCard,
-                          preview: (
-                            <PlayerStylePreview
-                              style="card"
-                              wallpaper={wallpaper}
-                            />
-                          ),
-                        },
-                      ]}
-                      onChange={(menuBarPlayerStyle) =>
-                        update({ menuBarPlayerStyle })
-                      }
-                    />
-                  </SubRow>
-                </Card>
-              ) : null}
-            </>
           ) : section === "search" ? (
             <SearchSection
               t={t}
@@ -2521,6 +1913,21 @@ export function App() {
                     onClick={copyDiagnostics}
                   >
                     {t.diagnosticsCopy}
+                  </button>
+                </Row>
+                <Row
+                  icon={<SettingIcon name="clipboard" />}
+                  label={t.exportSettings}
+                  hint={
+                    exportState === "copied"
+                      ? t.exportSettingsCopied
+                      : exportState === "error"
+                        ? t.exportSettingsError
+                        : t.exportSettingsHint
+                  }
+                >
+                  <button type="button" className="push" onClick={runExport}>
+                    {t.exportSettingsCopy}
                   </button>
                 </Row>
                 <Row
@@ -2618,7 +2025,6 @@ const SECTIONS: readonly SectionId[] = [
   "desktop",
   "windows",
   "menubar",
-  "island",
   "search",
   "system",
 ];
@@ -2709,8 +2115,6 @@ function sectionTitle(t: Texts, section: SectionId): string {
       return t.windows;
     case "menubar":
       return t.menuBar;
-    case "island":
-      return t.island;
     case "search":
       return t.search;
     case "system":

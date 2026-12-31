@@ -24,7 +24,7 @@ use windows::Win32::{
 
 use super::{
     App, Outside, PINS_READ, QueryGate,
-    preferences::{apply_explorer_pin, save_settings},
+    preferences::save_settings,
 };
 
 static QUERY: QueryGate = QueryGate::new();
@@ -111,7 +111,6 @@ fn follow_taskbar(config: &mut Config, roster: &mut Roster, current: Vec<String>
     for id in previous.iter().filter(|id| !current.contains(id)) {
         roster.unpin(id);
     }
-    apply_explorer_pin(roster, config.pin_explorer);
     true
 }
 
@@ -264,7 +263,6 @@ mod tests {
     #[test]
     fn only_what_changed_on_the_taskbar_changes_in_the_dock() {
         let mut config = Config {
-            pin_explorer: false,
             taskbar_pins: Some(ids(&["a", "b"])),
             ..Config::default()
         };

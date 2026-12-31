@@ -56,18 +56,6 @@ const love = (at: number): Beat[] => [
 
 /** Short character-specific acts with quiet intervals, rather than synchronized loops. */
 export const MASCOT_ROUTINES: Record<MascotCharacter, Routine> = {
-  crab: {
-    duration: 12,
-    phase: 0.1,
-    beats: [
-      ...blink(0.3),
-      ...walk(1.2, 1.8, 0, -10),
-      ...hop(3.6, 6),
-      ...walk(5.5, 2, -10, 10),
-      ...wave(8),
-      ...walk(10, 1.6, 10, 0),
-    ],
-  },
   cat: {
     duration: 14,
     phase: 0.24,

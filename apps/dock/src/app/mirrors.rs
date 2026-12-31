@@ -41,8 +41,6 @@ use super::{
     APPBAR_CALLBACK, App, ENTER_HALO, Entry, FLOAT_MARGIN, HIDE_DELAY_MS, HIDE_TIMER, HOVER_OMEGA,
     LABEL_ROOM, LEAVE_HALO, Outside, RANGE_IN_ICONS, REVEAL_STRIP, Role, SHADOW_ROOM,
     SIDE_LABEL_MAX, Stage, StageKey, WM_MOUSELEAVE,
-    clock::card_places,
-    mirror_cards::MirrorCard,
     place,
     rendering::{dock_origin, fitted_layout, indicator_edge_padding},
     window_of, with_app, with_app_then,
@@ -75,15 +73,10 @@ pub(super) struct DockMirror {
     /// 0 out, 1 away: it hides as the main Dock does (issue #235).
     pub(super) slide: Spring,
     pub(super) hovered: Option<usize>,
-    /// Its own copies of the cards at the Dock's end.
-    pub(super) cards: Vec<MirrorCard>,
-    /// The pointer is on one of them.
-    pub(super) card_hover: bool,
 }
 
 impl Drop for DockMirror {
     fn drop(&mut self) {
-        self.cards.clear();
         self.appbar = None;
         // SAFETY: Both HWNDs are owned by this mirror on the UI thread.
         unsafe {
@@ -167,8 +160,6 @@ impl DockMirror {
             amount: Spring::at(0.0, HOVER_OMEGA),
             slide: Spring::at(0.0, slide_omega),
             hovered: None,
-            cards: Vec::new(),
-            card_hover: false,
         })
     }
 
@@ -188,9 +179,6 @@ impl DockMirror {
             &stage.rest_zone
         };
         place(self.input, input_zone, visible)?;
-        for card in &self.cards {
-            card.card.raise();
-        }
         Ok(())
     }
 
@@ -214,7 +202,6 @@ impl DockMirror {
         let lifts = vec![0.0; entries_len];
         let at_rest = self.amount.value == 0.0;
         let slide = self.slide.value * stage.slide_distance;
-        stage.places = card_places(stage, None, state.right, slide);
         stage.scene.apply(&Frame {
             state: &state,
             hovered: self.hovered,
@@ -252,7 +239,6 @@ impl App {
     pub(super) fn sync_dock_mirrors(&mut self, primary_screen: RECT) -> Result<()> {
         if !self.config.dock_all_displays {
             self.dock_mirrors.clear();
-            self.sync_mirror_cards();
             return Ok(());
         }
         // Turning mirrors on need not change the primary scene key. A local
@@ -318,8 +304,6 @@ impl App {
             density: self.config.dock_density,
             max_scale: self.config.max_scale(),
             indicators: self.config.show_indicators,
-            widgets: self.shown_widgets(),
-            card_sizes: self.card_sizes(edge),
             tiles: self.icon_tiles(),
             explorer_icon: self.config.explorer_icon,
             start_icon: self.config.start_icon,
@@ -356,7 +340,7 @@ impl App {
             screen_width
         };
         let available = (length_room - 2.0 * px(FLOAT_MARGIN)).max(1.0);
-        let (metrics, sizes, mut dock) = fitted_layout(&key, metrics, available);
+        let (metrics, mut dock) = fitted_layout(&key, metrics, available);
         dock.width = dock.width.round();
         dock.elastic_width = dock.width;
         dock.height = dock.height.round();
@@ -526,25 +510,14 @@ impl App {
             },
             slide_distance: dock.height + margin + room,
             depth,
-            places: Default::default(),
-            sizes,
             layout: dock,
         };
         let mirror = &mut self.dock_mirrors[index];
-        // Drawn for the other edge.
-        if mirror
-            .stage
-            .as_ref()
-            .is_some_and(|before| before.key.edge != edge)
-        {
-            mirror.cards.clear();
-        }
         mirror.target.SetRoot(&stage.scene.root)?;
         mirror.stage = Some(stage);
         mirror.fullscreen = tracker::foreground_is_fullscreen(screen);
         mirror.place_windows()?;
         mirror.render()?;
-        self.sync_mirror_cards();
         let mirror = &mut self.dock_mirrors[index];
         if self.edge_free
             && let Some(appbar) = &mut mirror.appbar
@@ -563,7 +536,6 @@ impl App {
         for mirror in &mut self.dock_mirrors {
             mirror.render()?;
         }
-        self.sync_mirror_cards();
         Ok(())
     }
 
@@ -582,9 +554,6 @@ impl App {
 
     pub(super) fn refresh_dock_mirror_backdrops(&self) -> Result<()> {
         for mirror in &self.dock_mirrors {
-            for card in &mirror.cards {
-                card.card.refresh_backdrops(&self.gfx)?;
-            }
             if let Some(stage) = &mirror.stage {
                 self.gfx
                     .refresh_window_backdrops(mirror.visual, &stage.scene.root)?;
@@ -733,7 +702,7 @@ impl App {
             Role::App => self.click_app_on(id, Some(screen)),
             Role::Start => Some(self.open_start(self.mirror_start_anchor(hwnd))),
             Role::Window => window_of(&id).and_then(|w| self.activating(vec![w])),
-            Role::Folder | Role::PinnedFolder | Role::Trash => Some(Outside::Open(id)),
+            Role::PinnedFolder => Some(Outside::Open(id)),
             Role::Separator => None,
             Role::Group => {
                 let member = entry

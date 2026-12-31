@@ -789,9 +789,6 @@ impl App {
             self.last_frame = Instant::now();
             self.place_windows()?;
             self.render()?;
-        } else {
-            // An always-visible Dock may not redraw when the switcher opens.
-            self.sync_cards();
         }
         if let Err(error) = self.start_following() {
             eprintln!("muelle: Alt+Tab: {error:#}");
@@ -824,9 +821,6 @@ impl App {
                 Ok(())
             })
             .and_then(|()| self.hide_if_unused());
-        // No followed selection means stop_following can skip rendering.
-        // Resume retained clocks even if another surface failed to update.
-        self.sync_cards();
         self.sync_companion();
         result
     }
@@ -1092,7 +1086,6 @@ impl App {
         let mut hidden = pinned_only(self.tracker.hidden_apps(), &self.roster);
         hidden.extend(self.apps_with_only_an_icon());
         let explorer = explorer_id();
-        let pin_explorer = self.config.pin_explorer;
         let icons = &self.icons;
         let names = &self.names;
         let mut changed = refined
@@ -1102,7 +1095,7 @@ impl App {
                     .map(|window| window.app_id.as_str())
                     .chain(hidden.iter().map(String::as_str)),
                 |closed_id| {
-                    if !pin_explorer && closed_id == explorer {
+                    if closed_id == explorer {
                         return false;
                     }
                     let name = icons
@@ -1120,9 +1113,7 @@ impl App {
             }
         }
         changed |= self.prune_duplicate_recent(now);
-        if !self.config.pin_explorer {
-            changed |= self.roster.forget_recent(&explorer);
-        }
+        changed |= self.roster.forget_recent(&explorer);
         if refined || self.roster.recent() != recent_before.as_slice() {
             save_settings(&self.roster, &self.config);
         }

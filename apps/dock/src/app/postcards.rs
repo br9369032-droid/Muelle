@@ -67,7 +67,6 @@ impl App {
         let Some((spot, scale)) = self.postcards.at else {
             return Ok(());
         };
-        self.clear_for_postcards();
         let shown = Postcard::open(
             &self.gfx,
             card,
@@ -92,7 +91,6 @@ impl App {
         let Some((spot, scale)) = self.postcards.at else {
             return Ok(());
         };
-        self.clear_for_postcards();
         let mailbox = (self.postcards.mailbox).get_or_insert_with(Mailbox::load);
         let screen = screen_at(spot)?;
         let album = Album::open(&self.gfx, mailbox, scene, spot, screen, scale)?;
@@ -101,16 +99,8 @@ impl App {
         Ok(())
     }
 
-    /// Whatever was open gives the keyboard back first.
-    fn clear_for_postcards(&mut self) {
-        self.close_card_popups();
-        self.popup_screen = None;
-    }
-
     pub(super) fn close_postcard(&mut self) {
-        if self.postcards.shown.take().is_some() {
-            self.queue_graphics_trim();
-        }
+        self.postcards.shown = None;
     }
 
     pub(super) fn handle_postcard_event(&mut self, hwnd: HWND, event: Event) -> Result<()> {

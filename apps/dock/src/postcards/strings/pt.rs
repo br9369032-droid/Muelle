@@ -159,11 +159,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "P.S.: Fui de lado o caminho todo.",
-            "P.S.: Ninguém me vence no jokenpô. Uso tesoura.",
-        ],
-        [
+                [
             "P.S.: Não senti sua falta. Bom, um pouco.",
             "P.S.: Derrubei algo da mesa. Foi sem querer.",
         ],

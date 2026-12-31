@@ -1,5 +1,4 @@
 // Generated from the production workout rig and Direct2D painter.
-import crab from "./assets/mascots/crab-workout.png";
 import cat from "./assets/mascots/cat-workout.png";
 import fox from "./assets/mascots/fox-workout.png";
 import capybara from "./assets/mascots/capybara-workout.png";
@@ -17,7 +16,6 @@ export const WORKOUT_ATLAS = {
   duration: 6600,
 } as const;
 export const WORKOUT_PREVIEWS = {
-  crab,
   cat,
   fox,
   capybara,

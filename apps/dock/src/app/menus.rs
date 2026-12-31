@@ -11,7 +11,6 @@ use windows::Win32::Foundation::{HWND, POINT};
 use crate::{
     folder_menu,
     menu::{self, MenuItem},
-    menubar::IslandSection,
     shell_work::{self, Action as ShellAction, SettingsPage},
     strings::{self, text},
 };
@@ -169,44 +168,6 @@ pub(super) fn run_outside(outside: Outside) {
             super::status_menus::show(&gfx, anchor, look, kind, placement);
             menu_bar_refresh();
         }
-        Outside::IslandMenu {
-            gfx,
-            anchor,
-            look,
-            section,
-        } => {
-            const HIDE: u32 = 1;
-            const SETTINGS: u32 = 2;
-            let text = strings::text();
-            let items = [
-                MenuItem::action(
-                    HIDE,
-                    match section {
-                        IslandSection::Player => text.island_hide_player,
-                    },
-                ),
-                MenuItem::Separator,
-                MenuItem::action(SETTINGS, text.island_settings),
-            ];
-            with_app("abrir menú de la isla", |app| {
-                app.menu_open = true;
-                app.suspend_companion();
-                Ok(())
-            });
-            let chosen = menu::show_below(&gfx, main_window(), &items, anchor, look);
-            with_app("cerrar menú de la isla", App::after_menu);
-            match chosen {
-                Some(HIDE) => with_app("ocultar parte de la isla", |app| {
-                    app.hide_island_section(section)
-                }),
-                Some(SETTINGS) => submit(ShellAction::Settings {
-                    page: SettingsPage::Island,
-                    point: (anchor.x, anchor.y),
-                }),
-                _ => {}
-            }
-            menu_bar_refresh();
-        }
         Outside::EndTask(target) => {
             // Captured kernel handles are Send; no HWND or PID is resolved
             // again after the menu. Never wait on an unresponsive UI thread.
@@ -316,17 +277,6 @@ impl App {
         } else {
             Outside::OpenStart(anchor)
         }
-    }
-
-    /// Turns off the player, as its switch in Settings does, and applies it
-    /// as any change saved there. Settings keeps the switch to show it again.
-    pub(super) fn hide_island_section(&mut self, section: IslandSection) -> Result<()> {
-        let key = match section {
-            IslandSection::Player => "menuBarMusic",
-        };
-        let patch = serde_json::Map::from_iter([(key.to_owned(), serde_json::Value::Bool(false))]);
-        let saved = muelle_config::update_preferences(&muelle_config::default_path(), patch)?;
-        self.apply_saved_config(saved)
     }
 
     /// The shortcuts folder's menu, above its icon. The label hides while
@@ -733,10 +683,6 @@ impl App {
                 items.push(MenuItem::Separator);
                 items.push(MenuItem::action(CMD_CLOSE_WINDOW, t.close_window));
             }
-            Role::Folder => {
-                items.push(MenuItem::action(CMD_OPEN, t.open));
-                items.push(MenuItem::action(CMD_REVEAL, t.show_in_explorer));
-            }
             Role::PinnedFolder => {
                 let current_sort = self
                     .pinned_folder(id)
@@ -796,17 +742,6 @@ impl App {
                     t.remove_from_dock,
                 ));
             }
-            Role::Trash => {
-                items.push(MenuItem::action(CMD_OPEN, t.open));
-                items.push(MenuItem::Separator);
-                items.push(MenuItem::Action {
-                    command: CMD_EMPTY_BIN,
-                    label: t.empty_bin.into(),
-                    checked: false,
-                    enabled: self.bin_full,
-                    icon: None,
-                });
-            }
         }
         if fixed_item_preference(role).is_some() {
             items.push(MenuItem::Separator);
@@ -824,34 +759,13 @@ impl App {
         if super::focus::is_command(command)
             && matches!(
                 &target,
-                MenuTarget::Dock | MenuTarget::Quote | MenuTarget::Mascot { .. }
+                MenuTarget::Dock | MenuTarget::Mascot { .. }
             )
         {
             return self.focus_command(command).map(|()| None);
         }
         if let MenuTarget::Mascot { spot, scale } = target {
             return self.mascot_command(command, spot, scale).map(|()| None);
-        }
-        if matches!(&target, MenuTarget::Clock) {
-            return self.clock_command(command);
-        }
-        if matches!(&target, MenuTarget::Media) {
-            return self.dock_media_command(command, point);
-        }
-        if matches!(&target, MenuTarget::Status) {
-            return self.dock_status_command(command, point);
-        }
-        if matches!(&target, MenuTarget::Monitor) {
-            return self.dock_monitor_command(command, point);
-        }
-        if matches!(&target, MenuTarget::Shelf) {
-            return self.dock_shelf_command(command, point);
-        }
-        if matches!(&target, MenuTarget::Quote) {
-            return self.dock_quote_command(command, point);
-        }
-        if matches!(&target, MenuTarget::Accessories) {
-            return self.dock_accessories_command(command, point);
         }
         if matches!(&target, MenuTarget::DesktopDate) {
             return self.desktop_date_command(command, point);
@@ -912,8 +826,6 @@ impl App {
             CMD_HIDE_FIXED => {
                 let saved = hide_fixed_item(&muelle_config::default_path(), role)?;
                 self.config.show_start = saved.show_start;
-                self.config.show_downloads = saved.show_downloads;
-                self.config.show_trash = saved.show_trash;
                 self.refresh()?;
                 None
             }

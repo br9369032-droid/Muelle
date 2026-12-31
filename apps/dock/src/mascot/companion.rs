@@ -369,20 +369,20 @@ impl Companion {
         let Geometry {
             rect,
             turn,
-            crab,
-            crab_top,
+            sprite,
+            sprite_top,
             cell,
             sprite: size,
         } = Geometry::new(character, place, scale);
         anyhow::ensure!(
-            turn.width >= crab.0,
+            turn.width >= sprite.0,
             "no hay espacio para la mascota en ese borde"
         );
         let on_bar = matches!(place, Place::Bar { .. });
-        let insets = insets(character, crab);
+        let insets = insets(character, sprite);
         let (home, away) = if on_bar {
             // Leave room for the plates at both ends of the free stretch.
-            let room = (turn.width - crab.0).max(0.0);
+            let room = (turn.width - sprite.0).max(0.0);
             let (left, right) = insets;
             anyhow::ensure!(
                 room >= left + right,
@@ -390,12 +390,12 @@ impl Companion {
             );
             (left, (room - right).max(left))
         } else {
-            let (left, home) = stops(turn.width, crab.0, scale);
+            let (left, home) = stops(turn.width, sprite.0, scale);
             (home, left)
         };
         let hop = if on_bar {
             // All the room above its head in the bar.
-            crab_top
+            sprite_top
         } else {
             6.0 * cell
         };
@@ -419,9 +419,9 @@ impl Companion {
                 root.SetTransformMatrix(matrix)?;
             }
             let path = gfx.compositor.CreateContainerVisual()?;
-            path.SetSize(Vector2::new(crab.0, crab.1))?;
+            path.SetSize(Vector2::new(sprite.0, sprite.1))?;
             root.Children()?.InsertAtTop(&path)?;
-            path.SetOffset(Vector3::new(home, crab_top, 0.0))?;
+            path.SetOffset(Vector3::new(home, sprite_top, 0.0))?;
             let pose = |face, walking, visible| -> Result<SpriteVisual> {
                 let image = match size {
                     Some(size) => pose_image_sized(character, face, walking, size),
@@ -438,7 +438,7 @@ impl Companion {
             let happy = pose(Face::Happy, false, false)?;
             let love = pose(Face::Love, false, false)?;
             target.SetRoot(&root)?;
-            let playback = Playback::new(root, &path, turn.width, crab.0, insets, on_bar)?;
+            let playback = Playback::new(root, &path, turn.width, sprite.0, insets, on_bar)?;
             Ok(Self {
                 hwnd,
                 _target: target,
@@ -456,7 +456,7 @@ impl Companion {
                 hit,
                 turn,
                 origin: (rect.left, rect.top),
-                size: crab,
+                size: sprite,
                 still: false,
                 last_poke: None,
                 character,
@@ -465,7 +465,7 @@ impl Companion {
                 home,
                 away,
                 x: home,
-                ground: crab_top,
+                ground: sprite_top,
                 hop,
                 entrance,
                 script: VecDeque::new(),

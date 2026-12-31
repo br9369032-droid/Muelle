@@ -1,5 +1,4 @@
 // Generated from the Dock renderer by export_settings_mascot_previews.
-import crab from "./assets/mascots/crab-style.png";
 import cat from "./assets/mascots/cat-style.png";
 import fox from "./assets/mascots/fox-style.png";
 import capybara from "./assets/mascots/capybara-style.png";
@@ -72,7 +71,6 @@ export const STYLE_TIMELINE = {
 } as const;
 
 export const STYLE_PREVIEWS = {
-  crab: { src: crab, face: 2, sways: false },
   cat: { src: cat, face: 2, sways: false },
   fox: { src: fox, face: 2, sways: false },
   capybara: { src: capybara, face: 1, sways: true },

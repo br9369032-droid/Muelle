@@ -55,6 +55,12 @@ use crate::{
 };
 
 const TICK: usize = 1;
+/// Re-checks the z-order a few times after the foreground changes: showing
+/// the desktop raises Explorer's desktop layer over the widget during its
+/// animation, after the first settle, which buried the date for a second or
+/// two until the next event.
+const SETTLE: usize = 2;
+const SETTLE_DELAYS_MS: [u32; 5] = [60, 120, 240, 480, 800];
 const SAMPLED: u32 = WM_APP + 1;
 /// How far the pointer goes before a press is a drag, in pixels.
 const DRAG_FROM: i32 = 4;
@@ -84,6 +90,8 @@ struct Drag {
 
 thread_local! {
     static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
+    /// How many `SETTLE` re-checks are still to come.
+    static SETTLES_LEFT: Cell<usize> = const { Cell::new(0) };
 }
 /// What a worker read of the wallpaper, until the window's thread takes it.
 static READ: Mutex<Option<Sample>> = Mutex::new(None);
@@ -348,12 +356,18 @@ impl Widget {
     /// behind a raised `WorkerW`) and skips `SetWindowPos` when already settled
     /// to avoid flicker (#448).
     pub fn settle(&self) {
-        let entries = snapshot_z_order(self.hwnd);
-        let action = plan_z_order(&entries, self.hwnd.0 as isize);
-        if !apply_z_action(self.hwnd, action) {
-            // If the anchor window closed mid-call, recompute once.
-            let retry = snapshot_z_order(self.hwnd);
-            let _ = apply_z_action(self.hwnd, plan_z_order(&retry, self.hwnd.0 as isize));
+        settle_window(self.hwnd);
+    }
+
+    /// Settles now and again over the next second or so, so the date is
+    /// back above the desktop layer as soon as Explorer finishes raising
+    /// it (Show Desktop), instead of waiting for the next event.
+    pub fn settle_soon(&self) {
+        self.settle();
+        SETTLES_LEFT.set(SETTLE_DELAYS_MS.len());
+        // SAFETY: Our own window, on its thread; the same id replaces it.
+        unsafe {
+            SetTimer(Some(self.hwnd), SETTLE, SETTLE_DELAYS_MS[0], None);
         }
     }
 
@@ -658,6 +672,19 @@ unsafe extern "system" fn date_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
             Event::Moved
         }
         WM_RBUTTONUP => Event::Menu,
+        WM_TIMER if w.0 == SETTLE => {
+            settle_window(hwnd);
+            let left = SETTLES_LEFT.get().saturating_sub(1);
+            SETTLES_LEFT.set(left);
+            if left > 0 {
+                let delay = SETTLE_DELAYS_MS[SETTLE_DELAYS_MS.len() - left];
+                // SAFETY: Our own window, on its thread.
+                unsafe {
+                    SetTimer(Some(hwnd), SETTLE, delay, None);
+                }
+            }
+            return LRESULT(0);
+        }
         WM_TIMER if w.0 == TICK => Event::Tick,
         WM_TIMECHANGE => Event::Tick,
         WM_POWERBROADCAST if w.0 == RESUMED => Event::Tick,
@@ -676,6 +703,16 @@ unsafe extern "system" fn date_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
         return LRESULT(1);
     }
     LRESULT(0)
+}
+
+fn settle_window(hwnd: HWND) {
+    let entries = snapshot_z_order(hwnd);
+    let action = plan_z_order(&entries, hwnd.0 as isize);
+    if !apply_z_action(hwnd, action) {
+        // If the anchor window closed mid-call, recompute once.
+        let retry = snapshot_z_order(hwnd);
+        let _ = apply_z_action(hwnd, plan_z_order(&retry, hwnd.0 as isize));
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -2,7 +2,7 @@
 //! choreography, in seconds and cells, independent of the screen.
 use super::art::{Emote, Face};
 
-/// Why the crab comes out.
+/// Why the mascot comes out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
     /// The charger was plugged in.
@@ -25,13 +25,11 @@ pub enum Act {
     Tidy,
     /// Muelle was updated: the first start of a new version.
     Updated,
-    /// A long stretch of work without a pause: time for a break.
-    Rest,
 }
 
 impl Act {
     #[cfg(test)]
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::Charging,
         Self::Unplugged,
         Self::Sleepy,
@@ -42,14 +40,13 @@ impl Act {
         Self::Greeting,
         Self::Tidy,
         Self::Updated,
-        Self::Rest,
     ];
 }
 
 /// One act, in seconds and cells, independent of the screen.
 pub(super) struct Script {
     pub(super) seconds: f32,
-    /// (time, x) of the crab's left edge, in pixels from the window's left.
+    /// (time, x) of the sprite's left edge, in pixels from the window's left.
     pub(super) path: Vec<(f32, f32)>,
     /// (start, height in cells) of each hop, 0.45 s long.
     pub(super) hops: Vec<(f32, f32)>,
@@ -70,21 +67,21 @@ pub(super) const STEP_FPS: f32 = 8.0;
 pub(super) const HOP: f32 = 0.45;
 
 impl Script {
-    pub(super) fn new(act: Act, width: f32, crab: f32) -> Self {
-        // Under the island the crab stands still, centred.
-        let centre = (width - crab) / 2.0;
+    pub(super) fn new(act: Act, width: f32, sprite: f32) -> Self {
+        // Under an icon the mascot stands still, centred.
+        let centre = (width - sprite) / 2.0;
         match act {
             // Scurries in from the left, stops halfway for a happy hop, and
             // runs off to the right.
             Act::Charging => {
-                let middle = width * 0.55 - crab / 2.0;
+                let middle = width * 0.55 - sprite / 2.0;
                 Self {
                     seconds: 4.6,
                     path: vec![
                         (0.0, 0.0),
                         (1.9, middle),
                         (2.9, middle),
-                        (4.6, width - crab),
+                        (4.6, width - sprite),
                     ],
                     hops: vec![(2.0, 6.0), (3.0, 3.0)],
                     shake: None,
@@ -145,14 +142,14 @@ impl Script {
             // Walks in from the left, stops in the middle to wave with two
             // hops and a heart, and walks on out to the right.
             Act::Greeting => {
-                let middle = width * 0.45 - crab / 2.0;
+                let middle = width * 0.45 - sprite / 2.0;
                 Self {
                     seconds: 5.0,
                     path: vec![
                         (0.0, 0.0),
                         (1.8, middle),
                         (3.2, middle),
-                        (5.0, width - crab),
+                        (5.0, width - sprite),
                     ],
                     hops: vec![(1.9, 4.0), (2.45, 4.0)],
                     shake: None,
@@ -181,26 +178,12 @@ impl Script {
                 walking: Vec::new(),
                 emote: Some((Emote::Heart, 1.8, 2.9)),
             },
-            // Walks in slowly from the right, yawns and dozes off: a hint
-            // to rest too.
-            Act::Rest => {
-                let rest = width * 0.55 - crab / 2.0;
-                Self {
-                    seconds: 5.0,
-                    path: vec![(0.0, width - crab), (2.4, rest), (5.0, rest)],
-                    hops: Vec::new(),
-                    shake: None,
-                    faces: vec![(0.0, Face::Neutral), (2.5, Face::Sleep)],
-                    walking: vec![(0.0, 2.4)],
-                    emote: Some((Emote::Sleep, 2.7, 4.7)),
-                }
-            }
             // Shuffles in slowly from the right, stops and falls asleep.
             Act::Sleepy => {
-                let rest = width * 0.62 - crab / 2.0;
+                let rest = width * 0.62 - sprite / 2.0;
                 Self {
                     seconds: 5.4,
-                    path: vec![(0.0, width - crab), (2.6, rest), (5.4, rest)],
+                    path: vec![(0.0, width - sprite), (2.6, rest), (5.4, rest)],
                     hops: Vec::new(),
                     shake: None,
                     faces: vec![(0.0, Face::Neutral), (2.7, Face::Sleep)],
@@ -211,7 +194,7 @@ impl Script {
         }
     }
 
-    /// The crab's left edge at `t`.
+    /// The sprite's left edge at `t`.
     pub(super) fn x_at(&self, t: f32) -> f32 {
         let Some(first) = self.path.first() else {
             return 0.0;

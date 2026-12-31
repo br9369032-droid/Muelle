@@ -141,11 +141,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "Not: Bütün yolu yan yan yürüdüm.",
-            "Not: Taş kâğıt makasta hep makas yaparım.",
-        ],
-        [
+                [
             "Not: Seni özlemedim. Yani, biraz.",
             "Not: Masadan bir şey düşürdüm. Kazara.",
         ],

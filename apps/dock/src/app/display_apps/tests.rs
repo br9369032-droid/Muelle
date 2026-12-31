@@ -29,7 +29,7 @@ fn per_display_filter_preserves_pins_groups_recents_and_clean_separators() {
     let divider = Entry {
         kind: ItemKind::Separator,
         id: None,
-        role: Role::Folder,
+        role: Role::Separator,
         running: false,
         members: Vec::new(),
     };
@@ -80,8 +80,6 @@ fn display_scopes_use_distinct_entry_lists_and_do_not_filter_the_shared_tracker(
     let app = &mut fixture.app;
     app.config.dock_apps = DockApps::Display;
     app.config.show_start = false;
-    app.config.show_downloads = false;
-    app.config.show_trash = false;
     app.config.show_recents = false;
     app.config.show_minimized = true;
     app.roster = Roster::new(vec!["pin".into()], vec![]);

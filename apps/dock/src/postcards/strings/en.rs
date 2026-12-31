@@ -162,11 +162,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "P.S. I walked sideways the whole way.",
-            "P.S. Nobody beats me at rock paper scissors. I play scissors.",
-        ],
-        [
+                [
             "P.S. I didn't miss you. Well, a little.",
             "P.S. I knocked something off a table. By accident.",
         ],

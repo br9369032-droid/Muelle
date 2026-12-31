@@ -12,7 +12,6 @@ export type SectionId =
   | "desktop"
   | "windows"
   | "menubar"
-  | "island"
   | "search"
   | "system";
 
@@ -22,7 +21,6 @@ const TILES: Record<SectionId, [string, string]> = {
   desktop: ["#5ad0c8", "#17978f"],
   windows: ["#b57bff", "#7d3ff0"],
   menubar: ["#ff9f45", "#f0640a"],
-  island: ["#ff6b8f", "#e0245e"],
   search: ["#4fd08a", "#17944f"],
   system: ["#a1a1a6", "#6e6e73"],
 };
@@ -121,21 +119,6 @@ const GLYPHS: Record<SectionId, ReactNode> = {
     </>
   ),
   // The notch hanging from the top edge of a screen.
-  island: (
-    <>
-      <rect
-        x="4"
-        y="5"
-        width="16"
-        height="14"
-        rx="2"
-        fill="#fff"
-        opacity="0.55"
-      />
-      <path d="M7 5h10v1.6a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3z" fill="#fff" />
-    </>
-  ),
-  // A magnifying glass.
   search: (
     <g fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round">
       <circle cx="10.5" cy="10.5" r="4.8" />

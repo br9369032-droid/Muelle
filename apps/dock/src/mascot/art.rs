@@ -5,7 +5,6 @@ use super::{
     Character,
     capybara::CAPYBARA,
     cat::CAT,
-    crab::{BODY, LEGS, WIDTH, crab_grid, crab_image},
     custom,
     fox::FOX,
     girl::GIRL,
@@ -198,17 +197,16 @@ impl Emote {
     }
 }
 
-/// The pet drawing of `character`; `None` for the crab, drawn on its own.
-pub(super) fn pet(character: Character) -> Option<&'static Pet> {
+/// The pet drawing of `character`.
+pub(super) fn pet(character: Character) -> &'static Pet {
     match character {
-        Character::Crab => None,
-        Character::Cat => Some(&CAT),
-        Character::Fox => Some(&FOX),
-        Character::Capybara => Some(&CAPYBARA),
-        Character::Mochi => Some(&MOCHI),
-        Character::Girl => Some(&GIRL),
+        Character::Cat => &CAT,
+        Character::Fox => &FOX,
+        Character::Capybara => &CAPYBARA,
+        Character::Mochi => &MOCHI,
+        Character::Girl => &GIRL,
         // The user's own, only while it has no design.
-        Character::Santa | Character::Custom => Some(&santa::SANTA),
+        Character::Santa | Character::Custom => &santa::SANTA,
     }
 }
 
@@ -224,9 +222,7 @@ pub(super) fn cells(character: Character) -> (usize, usize) {
     if let Some(grid) = own(character, |design| (MASCOT_COLUMNS, design.rows())) {
         return grid;
     }
-    pet(character).map_or((WIDTH, BODY.len() + LEGS[0].len()), |pet| {
-        (PET_WIDTH, pet.half.len())
-    })
+    (PET_WIDTH, pet(character).half.len())
 }
 
 /// `character` with `face`, standing or mid-step, `cell` pixels a cell.
@@ -234,10 +230,7 @@ pub(super) fn pose_image(character: Character, face: Face, step: bool, cell: u32
     if let Some(grid) = own(character, |design| design.grid(face, step)) {
         return paint(&grid, cell);
     }
-    match pet(character) {
-        Some(pet) => paint(&pet.grid(face, step), cell),
-        None => crab_image(face, step, cell),
-    }
+    paint(&pet(character).grid(face, step), cell)
 }
 
 /// Exercise faces use bare bodies: the lifting rig supplies both arms and hands.
@@ -245,7 +238,8 @@ pub(crate) fn workout_image(character: Character, face: Face, cell: u32) -> Icon
     if let Some(grid) = own(character, |design| design.grid(face, false)) {
         return paint(&grid, cell);
     }
-    if let Some(pet) = pet(character) {
+    {
+        let pet = pet(character);
         // Pose-specific fists belong to greetings/resting, not to the lifting
         // rig. Render the bare sprite so the animated grip is its only hands.
         let mut grid = Pet {
@@ -262,15 +256,6 @@ pub(crate) fn workout_image(character: Character, face: Face, cell: u32) -> Icon
         }
         for (row, column, color) in pet.marks(face) {
             grid[row][column] = color;
-        }
-        paint(&grid, cell)
-    } else {
-        let mut grid = crab_grid(face, false);
-        for row in grid.iter_mut().take(9).skip(5) {
-            row[..3].fill(b'.');
-            row[19..].fill(b'.');
-            row[3] = b'k';
-            row[18] = b'k';
         }
         paint(&grid, cell)
     }

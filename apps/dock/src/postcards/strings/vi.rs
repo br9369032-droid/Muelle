@@ -189,11 +189,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "Tái bút: Mình đi ngang nguyên cả chặng đường luôn.",
-            "Tái bút: Chẳng ai thắng được mình oẳn tù tì. Mình ra kéo.",
-        ],
-        [
+                [
             "Tái bút: Mình đâu có nhớ bạn. À thì, có một chút.",
             "Tái bút: Mình lỡ gạt rơi đồ trên bàn. Vô tình thôi nha.",
         ],

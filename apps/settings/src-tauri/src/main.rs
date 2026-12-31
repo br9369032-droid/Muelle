@@ -192,17 +192,6 @@ async fn set_autostart(enabled: bool) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
-/// A fixed destination: this command cannot launch arbitrary frontend input.
-#[tauri::command]
-async fn open_repository() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        launcher::open("https://github.com/crafter-station/Muelle")
-            .map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
 /// A small data URI, never a path or screenshot of the user's desktop.
 #[tauri::command]
 async fn wallpaper_preview(window: tauri::WebviewWindow) -> Option<String> {
@@ -410,7 +399,7 @@ fn main() {
             mascot_maker::read_mascot,
             mascot_maker::import_mascot,
             mascot_maker::export_mascot,
-            open_repository,
+            diagnostics::export_settings,
             diagnostics::diagnostics,
             diagnostics::import_settings,
             wallpaper_preview,

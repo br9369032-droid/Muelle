@@ -19,13 +19,141 @@ use windows::{
 use windows_numerics::Vector2;
 
 use super::Scene;
+use muelle_shell::{launcher::PanelFocus, system};
+use windows::Win32::{
+    System::LibraryLoader::GetModuleHandleW,
+    UI::{
+        Input::KeyboardAndMouse::SetFocus,
+        WindowsAndMessaging::{
+            CreateWindowExW, GetForegroundWindow, GetShellWindow, IDC_ARROW, IsIconic, IsWindow,
+            IsWindowVisible, LoadCursorW, RegisterClassW, SetForegroundWindow, WNDCLASSW, WNDPROC,
+            WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        },
+    },
+    core::PCWSTR,
+};
+
 use crate::{
-    dock_media::popup::create_window,
     gfx::Gfx,
     mascot::companion::{Spot, Toward},
-    menubar::keyboard::MusicKeyboard,
     weather::close_tree,
 };
+
+/// Keyboard ownership while the sheet is shown: ordinary window messages,
+/// no global shortcuts or keyboard interception.
+struct FocusKeyboard {
+    owner: HWND,
+    previous: HWND,
+    /// Set when a Windows panel was in front: it closes first.
+    panel: Option<PanelFocus>,
+}
+
+impl FocusKeyboard {
+    fn acquire(owner: HWND) -> Option<Self> {
+        // SetForegroundWindow is allowed after the user's explicit click.
+        // WS_EX_NOACTIVATE continues protecting other interactions.
+        unsafe {
+            let previous = GetForegroundWindow();
+            let _ = SetForegroundWindow(owner);
+            if GetForegroundWindow() != owner {
+                // Windows focuses the window itself once it is in front.
+                let panel = muelle_shell::launcher::take_focus_from_panel(owner.0 as isize)?;
+                return Some(Self {
+                    owner,
+                    // The closed panel must not get the focus back.
+                    previous: HWND::default(),
+                    panel: Some(panel),
+                });
+            }
+            let _ = SetFocus(Some(owner));
+            Some(Self {
+                owner,
+                previous,
+                panel: None,
+            })
+        }
+    }
+    /// The sheet only closes by losing the keyboard: if Windows refuses it,
+    /// `owner` gets `WM_CANCELMODE`, as when a panel does not give way.
+    fn acquire_or_close(owner: HWND) -> Option<Self> {
+        let keyboard = Self::acquire(owner);
+        if keyboard.is_none() {
+            // SAFETY: Posting to our own window.
+            unsafe {
+                let _ = PostMessageW(Some(owner), WM_CANCELMODE, WPARAM(0), LPARAM(0));
+            }
+        }
+        keyboard
+    }
+    /// Whether a Windows panel is still closing to give up the focus.
+    fn waiting(&self) -> bool {
+        self.panel.as_ref().is_some_and(PanelFocus::waiting)
+    }
+    fn owns_focus(&self) -> bool {
+        unsafe { GetForegroundWindow() == self.owner }
+    }
+}
+
+impl Drop for FocusKeyboard {
+    fn drop(&mut self) {
+        // Closing by Escape restores the former app; clicking/Alt-Tabbing to
+        // another window must never activate an unrelated app over it.
+        unsafe {
+            if self.owns_focus() {
+                let previous = self
+                    .panel
+                    .as_ref()
+                    .and_then(PanelFocus::previous)
+                    .map_or(self.previous, |window| HWND(window as *mut _));
+                let target = if previous != self.owner
+                    && IsWindow(Some(previous)).as_bool()
+                    && IsWindowVisible(previous).as_bool()
+                    && !IsIconic(previous).as_bool()
+                {
+                    previous
+                } else {
+                    GetShellWindow()
+                };
+                let _ = SetForegroundWindow(target);
+            }
+        }
+    }
+}
+
+/// A hidden window for the sheet, over everything and never activated by a
+/// click.
+fn create_window(class: PCWSTR, title: PCWSTR, procedure: WNDPROC) -> Result<HWND> {
+    // SAFETY: Standard class registration and window creation on the UI
+    // thread; the sheet destroys the window. Registering an existing class
+    // fails harmlessly.
+    unsafe {
+        let instance = GetModuleHandleW(None)?;
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: procedure,
+            hInstance: instance.into(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: class,
+            ..Default::default()
+        });
+        let hwnd = CreateWindowExW(
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            class,
+            title,
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )?;
+        let _ = system::enable_host_backdrop(hwnd.0 as isize);
+        system::set_window_transitions(hwnd.0 as isize, false);
+        Ok(hwnd)
+    }
+}
 
 const TURN_TIMER: usize = 1;
 const FOCUS_LOST: u32 = WM_APP + 1;
@@ -56,7 +184,7 @@ pub struct Sheet {
     /// The window's corner on screen.
     pub corner: (i32, i32),
     target: DesktopWindowTarget,
-    keyboard: Option<MusicKeyboard>,
+    keyboard: Option<FocusKeyboard>,
 }
 
 impl Sheet {
@@ -107,7 +235,7 @@ impl Sheet {
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
         }
-        self.keyboard = MusicKeyboard::acquire_or_close(self.hwnd);
+        self.keyboard = FocusKeyboard::acquire_or_close(self.hwnd);
     }
 
     pub fn has_keyboard(&self) -> bool {
@@ -173,7 +301,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
         WM_ERASEBKGND => return LRESULT(1),
         // Windows, or its panel in front, did not give up the focus.
         WM_CLOSE | WM_CANCELMODE => Event::Close,
-        // As the shelf: look again once the focus has settled.
+        // Look again once the focus has settled.
         WM_ACTIVATE if w.0 & 0xffff == 0 => {
             // SAFETY: Posting to our own window.
             unsafe {

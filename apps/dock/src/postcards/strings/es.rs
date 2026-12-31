@@ -171,11 +171,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "P. D.: Fui de lado todo el camino.",
-            "P. D.: Nadie me gana a piedra, papel o tijera. Uso tijera.",
-        ],
-        [
+                [
             "P. D.: No te extrañé. Bueno, un poco.",
             "P. D.: Tiré algo de la mesa. Fue sin querer.",
         ],

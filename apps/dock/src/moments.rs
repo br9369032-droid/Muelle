@@ -1,12 +1,10 @@
-//! The moments, besides AI plans, the charger and energy saver, when the
-//! mascot comes out (see `mascot`): the battery running low or full, the
-//! recycle bin emptied, the first time Muelle is seen each day, a new
-//! version, and an optional reminder to take a break. The network's are
-//! decided by the menu bar, which follows it.
+//! The moments when the mascot comes out (see `mascot`): the battery
+//! running low or full, the recycle bin emptied, the first time Muelle is
+//! seen each day, and a new version. The network's are decided by the menu
+//! bar, which follows it.
 //!
 //! Each one is decided here from events the dock already receives; nothing
-//! polls. Only the break reminder has a timer, a minute long, and only while
-//! it is on.
+//! polls.
 
 use std::{
     fs,
@@ -23,10 +21,6 @@ use crate::mascot::Act;
 const LOW: [u8; 2] = [20, 10];
 /// The recycle bin is not celebrated more often than this.
 pub const TIDY_AGAIN: Duration = Duration::from_secs(10 * 60);
-/// Work without a pause this long earns a reminder.
-pub const BREAK_AFTER: Duration = Duration::from_secs(90 * 60);
-/// No input this long already was a break.
-pub const BREAK_IDLE: Duration = Duration::from_secs(5 * 60);
 
 /// What the dock remembers between moments while it runs.
 #[derive(Debug, Default)]
@@ -35,8 +29,6 @@ pub struct Moments {
     battery: Option<(u8, bool)>,
     /// When the recycle bin was last celebrated.
     pub tidied: Option<Instant>,
-    /// Since when the user has been working without a pause.
-    working_since: Option<Instant>,
 }
 
 impl Moments {
@@ -47,26 +39,6 @@ impl Moments {
         battery_act(before, now?)
     }
 
-    /// Whether to remind of a break now: called once a minute with how long
-    /// the user has not touched the keyboard or the mouse.
-    pub fn break_due(&mut self, idle: Duration, now: Instant) -> bool {
-        let since = *self.working_since.get_or_insert(now);
-        if idle >= BREAK_IDLE {
-            // A pause already: the count starts again.
-            self.working_since = Some(now);
-            return false;
-        }
-        if now.duration_since(since) >= BREAK_AFTER {
-            self.working_since = Some(now);
-            return true;
-        }
-        false
-    }
-
-    /// After sleep, the work count starts again.
-    pub fn rested(&mut self) {
-        self.working_since = None;
-    }
 }
 
 /// The battery moment between two readings: running low on battery power
@@ -173,24 +145,6 @@ mod tests {
         assert_eq!(moments.battery(Some((21, false))), None);
         assert_eq!(moments.battery(Some((20, false))), Some(Act::BatteryLow));
         assert_eq!(moments.battery(None), None);
-    }
-
-    #[test]
-    fn a_break_is_due_after_long_work_and_pauses_reset_the_count() {
-        let start = Instant::now();
-        let minute = Duration::from_secs(60);
-        let mut moments = Moments::default();
-        assert!(!moments.break_due(Duration::ZERO, start));
-        assert!(!moments.break_due(Duration::ZERO, start + 89 * minute));
-        assert!(moments.break_due(Duration::ZERO, start + 90 * minute));
-        // Reminded: the count starts again.
-        assert!(!moments.break_due(Duration::ZERO, start + 100 * minute));
-        // A pause of five minutes is a break.
-        assert!(!moments.break_due(BREAK_IDLE, start + 150 * minute));
-        assert!(!moments.break_due(Duration::ZERO, start + 200 * minute));
-        assert!(moments.break_due(Duration::ZERO, start + 240 * minute));
-        moments.rested();
-        assert!(!moments.break_due(Duration::ZERO, start + 241 * minute));
     }
 
     #[test]
