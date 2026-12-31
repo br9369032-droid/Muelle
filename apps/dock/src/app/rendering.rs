@@ -31,7 +31,7 @@ use crate::thumbnails::Corners;
 use super::{
     App, BADGE_CORNER, BOUNCE_HEIGHT, ENTER_HALO, Entry, FLOAT_MARGIN,
     LABEL_ROOM, LEAVE_HALO, RANGE_IN_ICONS, REORDER_DURATION, REVEAL_STRIP, ReorderMotion, Role,
-    SEARCH_ID, SHADOW_ROOM, SIDE_LABEL_MAX, START_ID, Stage, StageKey, TRIM_DELAY_MS, TRIM_TIMER,
+    OVERFLOW_ID, SEARCH_ID, SHADOW_ROOM, SIDE_LABEL_MAX, START_ID, Stage, StageKey, TRIM_DELAY_MS, TRIM_TIMER,
     place,
     window_id, window_of,
 };
@@ -202,6 +202,89 @@ pub(super) fn fitted_layout(
     (metrics, dock)
 }
 
+/// Smallest icon the dock shrinks to before folding temporary apps
+/// (logical pixels): still readable and easy to hit.
+const MIN_ICON: f32 = 32.0;
+
+/// Overflow: icons shrink to `MIN_ICON`; past that, temporary apps fold
+/// behind one arrow entry instead of shrinking further. Pinned apps are
+/// never folded and never shrink past the floor for temporary ones.
+/// Expanded, every temporary app shows and the arrow folds them back.
+fn fold_overflow(
+    mut entries: Vec<Entry>,
+    temporary: &[String],
+    metrics: Metrics,
+    available: f32,
+    vertical: bool,
+    max_scale: f32,
+    floor: f32,
+    expanded: bool,
+) -> Vec<Entry> {
+    let is_temporary = |entry: &Entry| {
+        entry.role == Role::App
+            && entry
+                .id
+                .as_deref()
+                .is_some_and(|id| temporary.iter().any(|temp| temp == id))
+    };
+    if !entries.iter().any(is_temporary) {
+        return entries;
+    }
+    let fitted_icon = |entries: &[Entry]| {
+        let kinds: Vec<ItemKind> = entries.iter().map(|entry| entry.kind).collect();
+        let dock = layout(&kinds, &metrics);
+        let spread = if vertical {
+            Magnifier {
+                range: RANGE_IN_ICONS * (metrics.icon + metrics.gap),
+                max_scale,
+            }
+            .max_growth()
+        } else {
+            0.0
+        };
+        if dock.width + spread > available {
+            metrics.icon * available / (dock.width + spread)
+        } else {
+            metrics.icon
+        }
+    };
+    let arrow = Entry {
+        kind: ItemKind::Icon,
+        id: Some(OVERFLOW_ID.to_owned()),
+        role: Role::Overflow,
+        running: false,
+        members: Vec::new(),
+    };
+    if expanded {
+        if fitted_icon(&entries) < floor {
+            let at = entries
+                .iter()
+                .rposition(is_temporary)
+                .map_or(entries.len(), |index| index + 1);
+            entries.insert(at, arrow);
+        }
+        return entries;
+    }
+    while fitted_icon(&entries) < floor {
+        let Some(index) = entries.iter().rposition(is_temporary) else {
+            break;
+        };
+        entries.remove(index);
+        // Keep room for the arrow itself.
+        if !entries.iter().any(|entry| entry.role == Role::Overflow) {
+            let at = entries
+                .iter()
+                .rposition(|entry| {
+                    is_temporary(entry)
+                        || (entry.kind == ItemKind::Separator && entry.id.is_none())
+                })
+                .map_or(entries.len(), |index| index + 1);
+            entries.insert(at, arrow.clone());
+        }
+    }
+    entries
+}
+
 impl App {
     /// Whether the dock is on screen: not hidden by a fullscreen app and not fully slid away.
     /// The shimmer follows this from the frame and from the window-only transition paths.
@@ -215,10 +298,11 @@ impl App {
         }
     }
 
-    /// List of items: the pinned apps (with the user's own separators
-    /// standing among them), the running apps that are not pinned, then
-    /// minimized windows and pinned folders.
-    /// No divider is added on its own: the only lines are the user's.
+    /// List of items: Start and Search at the far end, then the pinned
+    /// apps (with the user's own separators among them), one fixed divider,
+    /// the temporary apps (unpinned, running), then minimized windows and
+    /// pinned folders. The trash keeps whatever pinned place the user gave
+    /// it. With no temporary apps the fixed divider does not appear.
     pub(super) fn current_entries(&self) -> Vec<Entry> {
         let icon = |id: &str, role: Role, running: bool| Entry {
             kind: ItemKind::Icon,
@@ -246,6 +330,28 @@ impl App {
                 None => icon(&app.id, Role::App, app.running),
             })
             .collect();
+        // One fixed divider: pinned on its left, temporary on its right.
+        // `apps()` lists pinned first, so the boundary is the pinned count.
+        // The divider has no id: never aimed at, dragged or removed. A
+        // user's separator right before it would double the line, so it
+        // stands down while temporary apps are present.
+        if !self.roster.temporary().is_empty() {
+            let mut at = self.roster.pinned().len().min(entries.len());
+            if at > 0 && entries[at - 1].kind == ItemKind::Separator {
+                entries.remove(at - 1);
+                at -= 1;
+            }
+            entries.insert(
+                at,
+                Entry {
+                    kind: ItemKind::Separator,
+                    id: None,
+                    role: Role::Separator,
+                    running: false,
+                    members: Vec::new(),
+                },
+            );
+        }
         // The magnifier sits beside Start; both open Muelle's own windows.
         if self.config.search.enabled && self.config.search.dock_entry {
             entries.insert(0, icon(SEARCH_ID, Role::Search, false));
@@ -312,7 +418,7 @@ impl App {
             self.refresh_display_ids();
         }
         let edge = self.position_on(monitor.screen);
-        let key = StageKey {
+        let mut key = StageKey {
             edge_gap: self.config.dock_edge_gap,
             window_gap: self.config.dock_window_gap,
             screen: monitor.screen,
@@ -333,6 +439,35 @@ impl App {
             start_icon: self.config.start_icon,
             entries: self.entries_on_display(monitor.screen),
         };
+        // Overflow folding is part of the scene key: folded entries are
+        // what the stage shows, and expanding changes them.
+        {
+            let scale = monitor.scale;
+            let (gap, padding) = key.density.spacing();
+            let metrics = Metrics {
+                icon: key.icon_size as f32,
+                gap,
+                padding,
+                ..Metrics::DEFAULT
+            }
+            .scaled(scale);
+            let length_room = if edge.is_vertical() {
+                (monitor.screen.bottom - monitor.screen.top - key.top_inset) as f32
+            } else {
+                (monitor.screen.right - monitor.screen.left) as f32
+            };
+            let available = (length_room - 2.0 * (FLOAT_MARGIN * scale).round()).max(1.0);
+            key.entries = fold_overflow(
+                key.entries,
+                self.roster.temporary(),
+                metrics,
+                available,
+                edge.is_vertical(),
+                key.max_scale,
+                (MIN_ICON * scale).min(metrics.icon),
+                self.overflow_expanded,
+            );
+        }
         if self.stage.as_ref().is_some_and(|stage| stage.key == key) {
             self.sync_dock_mirrors(monitor.screen)?;
             return Ok(());

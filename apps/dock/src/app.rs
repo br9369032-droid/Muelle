@@ -357,6 +357,7 @@ const GROUP_LABEL_CHARS: usize = 48;
 
 const START_ID: &str = "muelle:start";
 const SEARCH_ID: &str = "muelle:search";
+const OVERFLOW_ID: &str = "muelle:overflow";
 const WINDOW_ID_PREFIX: &str = "muelle:window:";
 const WINDOW_TITLE_CHARS: usize = 40;
 /// Fraction of a thumbnail slot covered by the app badge (see `scene`).
@@ -499,7 +500,11 @@ enum Role {
     PinnedFolder,
     /// A separator the user placed among the pinned apps (issue #152): it
     /// is dragged and removed like a pinned app, and a click does nothing.
+    /// The fixed divider before the temporary section shares this role but
+    /// has no id, so it cannot be aimed at, dragged or removed.
     Separator,
+    /// Folds the temporary apps that no longer fit; a click expands them.
+    Overflow,
 }
 
 fn window_id(hwnd: isize) -> String {
@@ -943,6 +948,8 @@ pub(crate) struct App {
     /// the genie of snapped windows (see `tracker::rect_before_minimize`).
     last_rects: HashMap<isize, RECT>,
     entries: Vec<Entry>,
+    /// Temporary apps folded behind the overflow arrow are shown anyway.
+    overflow_expanded: bool,
     icons: Visuals,
     bin_full: bool,
     bin_watch: Option<BinWatch>,

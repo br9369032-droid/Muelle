@@ -45,6 +45,7 @@ pub(super) const TEXT: Strings = Strings {
     quit_dock: "Muelle 종료(&M)",
     start: "시작",
     search: "Search",
+    overflow_apps: "More apps",
     remove: "제거",
     close_window: "닫기(&C)",
     ungroup: "그룹 해제(&U)",

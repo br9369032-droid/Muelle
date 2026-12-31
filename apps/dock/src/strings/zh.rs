@@ -13,6 +13,7 @@ pub(super) const TEXT: Strings = Strings {
     quit_dock: "退出 Muelle",
     start: "开始",
     search: "搜索",
+    overflow_apps: "更多应用",
     remove: "移除",
     close_window: "关闭",
     ungroup: "取消分组",

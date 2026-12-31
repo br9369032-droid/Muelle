@@ -37,6 +37,7 @@ pub struct Strings {
     pub quit_dock: &'static str,
     pub start: &'static str,
     pub search: &'static str,
+    pub overflow_apps: &'static str,
     pub remove: &'static str,
     pub close_window: &'static str,
     pub ungroup: &'static str,

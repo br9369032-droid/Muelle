@@ -8,7 +8,7 @@ use muelle_shell::{icons::IconImage, recycle_bin, tracker};
 use crate::{assets::fallback_name, strings::text};
 
 use super::{
-    App, Asset, GROUP_LABEL_CHARS, Role, SEARCH_ID, START_ID, WINDOW_TITLE_CHARS,
+    App, Asset, GROUP_LABEL_CHARS, OVERFLOW_ID, Role, SEARCH_ID, START_ID, WINDOW_TITLE_CHARS,
     preferences::explorer_id,
     shorten, window_of,
 };
@@ -157,7 +157,7 @@ impl App {
             } else {
                 ""
             };
-            let visual = if id == START_ID || id == SEARCH_ID || window_of(id).is_some() {
+            let visual = if id == START_ID || id == SEARCH_ID || id == OVERFLOW_ID || window_of(id).is_some() {
                 None
             } else {
                 self.icons.get(id, variant)
@@ -188,6 +188,26 @@ impl App {
                 let icon = self.gfx.search_brush(wanted, inset).ok();
                 let (label, label_text) = kept.remove(id).unwrap_or_else(|| {
                     let label_text = text().search.to_owned();
+                    (
+                        self.gfx.label_brush(&label_text, scale, light, edge).ok(),
+                        label_text,
+                    )
+                });
+                self.assets.insert(
+                    id.clone(),
+                    Asset {
+                        icon,
+                        label,
+                        label_text,
+                        drawn_for: Vec::new(),
+                    },
+                );
+                continue;
+            }
+            if id == OVERFLOW_ID {
+                let icon = self.gfx.overflow_brush(wanted, light).ok();
+                let (label, label_text) = kept.remove(id).unwrap_or_else(|| {
+                    let label_text = text().overflow_apps.to_owned();
                     (
                         self.gfx.label_brush(&label_text, scale, light, edge).ok(),
                         label_text,

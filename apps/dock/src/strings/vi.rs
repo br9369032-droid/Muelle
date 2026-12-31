@@ -45,6 +45,7 @@ pub(super) const TEXT: Strings = Strings {
     quit_dock: "Thoát &Muelle",
     start: "Start",
     search: "Search",
+    overflow_apps: "More apps",
     remove: "Gỡ bỏ",
     close_window: "&Đóng",
     ungroup: "&Hủy nhóm",

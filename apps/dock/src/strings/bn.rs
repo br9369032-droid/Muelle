@@ -13,6 +13,7 @@ pub(super) const TEXT: Strings = Strings {
     quit_dock: "Muelle থেকে প্রস্থান",
     start: "স্টার্ট",
     search: "Search",
+    overflow_apps: "More apps",
     remove: "সরান",
     close_window: "বন্ধ করুন",
     ungroup: "গ্রুপ ভাঙুন",

@@ -318,6 +318,7 @@ pub fn run() -> Result<()> {
             preview_order: PreviewOrder::default(),
             last_rects: HashMap::new(),
             entries: Vec::new(),
+            overflow_expanded: false,
             icons: Visuals::new(input, ASSETS_READY)?,
             bin_full: false,
             bin_watch: BinWatch::register(input, BIN_CHANGED),

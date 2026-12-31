@@ -357,6 +357,11 @@ impl App {
                 }
             }
             Role::Separator => None,
+            Role::Overflow => {
+                self.overflow_expanded = !self.overflow_expanded;
+                let _ = self.refresh_dock();
+                None
+            }
         })
     }
 

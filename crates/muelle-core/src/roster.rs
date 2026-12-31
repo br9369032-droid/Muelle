@@ -3,8 +3,9 @@
 //! closed unpinned app leaves the dock; there is no recent section.
 //!
 //! The pinned list can also hold separators the user placed among the
-//! pinned apps (issue #152), like macOS's spacer tiles. They are the only
-//! dividers the dock shows: nothing adds one on its own.
+//! pinned apps (issue #152), like macOS's spacer tiles. The dock itself
+//! draws one fixed divider between the pinned section and the temporary
+//! (unpinned running) section; it is not stored here.
 
 /// Ids of groups start with this, so they never collide with an app's.
 pub const GROUP_PREFIX: &str = "muelle:group:";
@@ -251,15 +252,8 @@ impl Roster {
     /// group: after its group). Returns the separator, or `None` (and changes
     /// nothing) if `id` is not pinned or a separator already follows it.
     pub fn add_separator_after(&mut self, id: &str) -> Option<String> {
-        // After an unpinned running app too: the apps up to it take their
-        // visible places in the pinned list, so the line lands exactly
-        // where it was asked for instead of at the pinned list's end.
-        if self.separator_place_after(id).is_none()
-            && let Some(index) = self.extra.iter().position(|app| app == id)
-        {
-            let promote: Vec<String> = self.extra.drain(..=index).collect();
-            self.pinned.extend(promote);
-        }
+        // Pinned section only: a temporary app never gains a separator,
+        // and adding one never pins anything as a side effect.
         let at = self.separator_place_after(id)?;
         let separator = (1u32..)
             .map(|number| format!("{SEPARATOR_PREFIX}{number}"))
@@ -272,7 +266,6 @@ impl Roster {
     #[must_use]
     pub fn can_add_separator_after(&self, id: &str) -> bool {
         self.separator_place_after(id).is_some()
-            || self.extra.iter().any(|app| app == id)
     }
 
     /// Adds a separator at the end of the pinned list, before whatever
@@ -280,9 +273,8 @@ impl Roster {
     /// changing nothing, if one already stands there. An empty pinned list
     /// still takes one: the user asked for the line.
     pub fn add_separator_at_end(&mut self) -> Option<String> {
-        // The visible end, past the running apps, not the pinned end.
-        let promote: Vec<String> = std::mem::take(&mut self.extra);
-        self.pinned.extend(promote);
+        // The end of the pinned section, before the fixed divider and the
+        // temporary apps; nothing is pinned as a side effect.
         if self.pinned.last().is_some_and(|id| is_separator_id(id)) {
             return None;
         }
@@ -445,6 +437,13 @@ impl Roster {
             }
         }
         apps
+    }
+
+    /// Temporary apps: unpinned and running, in opening order. They stand
+    /// right of the fixed divider and leave when they close.
+    #[must_use]
+    pub fn temporary(&self) -> &[String] {
+        &self.extra
     }
 
     /// Pinned items and open apps in display order, with pinned items first.
@@ -919,6 +918,23 @@ mod tests {
         let mut empty = Roster::new(Vec::new());
         assert!(empty.add_separator_at_end().is_some());
         assert_eq!(empty.pinned().len(), 1);
+    }
+
+    #[test]
+    fn separators_never_pin_temporary_apps() {
+        let mut roster = roster();
+        roster.sync(["explorer", "temp-a", "temp-b"]);
+        assert_eq!(roster.temporary(), ["temp-a", "temp-b"]);
+        assert!(!roster.can_add_separator_after("temp-a"));
+        assert_eq!(roster.add_separator_after("temp-a"), None);
+        assert!(roster.add_separator_at_end().is_some());
+        // Nothing was promoted: pinned holds only the originals + separator.
+        assert_eq!(
+            roster.pinned(),
+            ["explorer", "browser", "muelle:separator:1"]
+        );
+        assert_eq!(roster.temporary(), ["temp-a", "temp-b"]);
+        assert!(!roster.is_pinned("temp-a"));
     }
 
     #[test]

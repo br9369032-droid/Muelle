@@ -202,6 +202,49 @@ impl Gfx {
         })
     }
 
+    /// Overflow arrow: a chevron on a frosted tile, folding the
+    /// temporary apps that no longer fit.
+    pub fn overflow_brush(&self, side: u32, light: bool) -> Result<CompositionSurfaceBrush> {
+        let size = side as f32;
+        self.draw(side, side, |dc| {
+            let tile = D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: size * 0.08,
+                    top: size * 0.08,
+                    right: size * 0.92,
+                    bottom: size * 0.92,
+                },
+                radiusX: size * 0.18,
+                radiusY: size * 0.18,
+            };
+            let shade = if light { 0.85 } else { 0.30 };
+            // SAFETY: Brushes remain valid for these drawing calls.
+            unsafe {
+                let fill = dc.CreateSolidColorBrush(&rgb(shade, shade, shade, 0.9), None)?;
+                dc.FillRoundedRectangle(&tile, &fill);
+                let ink_shade = if light { 0.15 } else { 0.95 };
+                let ink = dc.CreateSolidColorBrush(&rgb(ink_shade, ink_shade, ink_shade, 0.9), None)?;
+                let stroke = (size * 0.07).max(1.5);
+                let (cx, cy, arm) = (size * 0.44, size / 2.0, size * 0.16);
+                dc.DrawLine(
+                    Vector2 { X: cx - arm, Y: cy - arm },
+                    Vector2 { X: cx + arm, Y: cy },
+                    &ink,
+                    stroke,
+                    None,
+                );
+                dc.DrawLine(
+                    Vector2 { X: cx + arm, Y: cy },
+                    Vector2 { X: cx - arm, Y: cy + arm },
+                    &ink,
+                    stroke,
+                    None,
+                );
+            }
+            Ok(())
+        })
+    }
+
     /// Circular "✕" close button for preview thumbnails and notification banners.
     pub fn close_button_brush(
         &self,

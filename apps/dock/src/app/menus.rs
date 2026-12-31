@@ -693,6 +693,9 @@ impl App {
             Role::Separator => {
                 items.push(MenuItem::action(CMD_REMOVE_SEPARATOR, t.remove_from_dock));
             }
+            Role::Overflow => {
+                items.push(MenuItem::action(CMD_OPEN, t.overflow_apps));
+            }
             Role::Start => {
                 items.push(MenuItem::action(CMD_OPEN, t.open));
                 start_menu_items(
@@ -833,6 +836,11 @@ impl App {
         Ok(match command {
             // The colors open where this menu was.
             CMD_ICON_COLOR => self.icon_color_menu(id, point),
+            CMD_OPEN if role == Role::Overflow => {
+                self.overflow_expanded = !self.overflow_expanded;
+                let _ = self.refresh_dock();
+                None
+            }
             CMD_OPEN if role == Role::Group => {
                 self.open_group_view(&id)?;
                 None
