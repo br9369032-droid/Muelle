@@ -441,8 +441,10 @@ mod tests {
                 "{}",
                 tool.name
             );
+            // PowerShell goes by its English name in Chinese Windows too.
             assert!(
-                tool.aliases.iter().any(|a| !a.is_ascii()),
+                tool.name == "Windows PowerShell"
+                    || tool.aliases.iter().any(|a| !a.is_ascii()),
                 "{}",
                 tool.name
             );
