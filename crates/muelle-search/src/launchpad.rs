@@ -843,6 +843,7 @@ mod tests {
             Choice::Unpin(app()),
             Choice::RunAsAdmin(app()),
             Choice::Reveal(app()),
+            Choice::CopyPath(app()),
             Choice::Hide(app()),
             Choice::Uninstall(Removal::Settings),
         ]);
@@ -851,7 +852,7 @@ mod tests {
         let whole = menu.area(width, height);
         assert!(whole.top >= 0.0 && whole.top + whole.height <= height - BOTTOM);
         let breaks: Vec<usize> = (0..9).filter(|&i| menu.starts_section(i)).collect();
-        assert_eq!(breaks, [4, 6]);
+        assert_eq!(breaks, [4, 7]);
         for i in 0..9 {
             let row = menu.row(i, width, height);
             let middle = (row.left + 5.0, row.top + row.height / 2.0);

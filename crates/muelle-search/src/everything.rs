@@ -130,7 +130,8 @@ fn last_segment(text: &str) -> Option<String> {
         .rsplit(['\\', '/'])
         .find(|part| !part.trim().is_empty())?
         .trim();
-    (segment.chars().count() >= 2 && segment != text).then(|| segment.to_owned())
+    (segment.chars().count() >= 2 && segment != text && !segment.ends_with(':'))
+        .then(|| segment.to_owned())
 }
 
 /// Whether `text` is worth asking Everything about. One ASCII letter would
