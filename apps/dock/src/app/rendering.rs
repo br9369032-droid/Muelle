@@ -210,6 +210,7 @@ const MIN_ICON: f32 = 32.0;
 /// behind one arrow entry instead of shrinking further. Pinned apps are
 /// never folded and never shrink past the floor for temporary ones.
 /// Expanded, every temporary app shows and the arrow folds them back.
+#[allow(clippy::too_many_arguments)]
 fn fold_overflow(
     mut entries: Vec<Entry>,
     temporary: &[String],
