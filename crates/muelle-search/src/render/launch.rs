@@ -510,7 +510,17 @@ impl Painter<'_> {
         let Some(popup) = &launch.popup else {
             return;
         };
-        let (width, height) = (launch.width, launch.height);
+        self.draw_menu(view, popup, launch.width, launch.height, launch.confirming);
+    }
+
+    pub(super) fn draw_menu(
+        &self,
+        view: &View,
+        popup: &crate::launchpad::Popup,
+        width: f32,
+        height: f32,
+        confirming: Option<usize>,
+    ) {
         let area = of(popup.area(width, height));
         let mut behind = self.palette.background;
         behind.a = 0.97;
@@ -534,11 +544,11 @@ impl Painter<'_> {
             };
             let text = match choice {
                 // Asked by name, so the wrong thing is not removed.
-                Choice::Uninstall(removal) if launch.confirming == Some(index) => {
+                Choice::Uninstall(removal) if confirming == Some(index) => {
                     let verb = view.strings.uninstall.trim_end_matches('…');
                     format!("{verb} {}?", removal.name().unwrap_or_default())
                 }
-                _ if launch.confirming == Some(index) => view.strings.confirm.to_string(),
+                _ if confirming == Some(index) => view.strings.confirm.to_string(),
                 _ => label(choice, view.strings).to_string(),
             };
             let left = row.left + 8.0;
@@ -747,6 +757,9 @@ mod tests {
                 everything_off: false,
                 look,
                 launch: Some(&launch),
+                popup: None,
+                confirming: None,
+                window_height: 0.0,
                 panel_height: 0.0,
                 panel_scroll: 0.0,
             };

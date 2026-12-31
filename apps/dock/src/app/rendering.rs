@@ -154,7 +154,9 @@ pub(super) fn dock_origin(
 /// (see `Magnified::icon_at`); this only fills the space between them.
 fn separator_at(entries: &[Entry], rects: &[Rect], cursor: f32, reach: f32) -> Option<usize> {
     entries.iter().zip(rects).position(|(entry, rect)| {
-        entry.role == Role::Separator && (rect.x + rect.width / 2.0 - cursor).abs() <= reach
+        entry.role == Role::Separator
+            && entry.id.as_deref().is_some_and(is_separator_id)
+            && (rect.x + rect.width / 2.0 - cursor).abs() <= reach
     })
 }
 
@@ -934,7 +936,7 @@ mod placement_tests {
 
         let order = {
             struct Collector {
-                targets: [HWND; 4],
+                targets: [HWND; 3],
                 seen: Vec<HWND>,
             }
             unsafe extern "system" fn collect(hwnd: HWND, param: LPARAM) -> BOOL {
@@ -945,8 +947,8 @@ mod placement_tests {
                 true.into()
             }
             let mut state = Collector {
-                targets: [top, above, input, visual],
-                seen: Vec::with_capacity(4),
+                targets: [top, input, visual],
+                seen: Vec::with_capacity(3),
             };
             unsafe {
                 let _ = EnumWindows(Some(collect), LPARAM((&raw mut state) as isize));

@@ -37,7 +37,7 @@ use launch::LIFT_ROOM;
 
 use crate::dictionary::{Definition, part_name};
 use crate::icons::Icon;
-use crate::launchpad::{Hidden, ICON, Slot};
+use crate::launchpad::{Hidden, ICON, Popup, Slot};
 use crate::search::{Kind, Row};
 use crate::state::Launch;
 use crate::state::{DROP_MS, HOLD_MS, Held};
@@ -192,6 +192,12 @@ pub struct View<'a> {
     pub look: Look,
     /// Set when the window is the full-screen launcher.
     pub launch: Option<&'a Launch>,
+    /// A result's menu in the plain search window.
+    pub popup: Option<&'a Popup>,
+    /// The menu item waiting for a second click.
+    pub confirming: Option<usize>,
+    /// The window's height, which a menu may have grown.
+    pub window_height: f32,
     /// Height of the full definition row, and how far it is scrolled.
     pub panel_height: f32,
     pub panel_scroll: f32,
@@ -956,7 +962,11 @@ impl Painter<'_> {
             self.target.surface.Clear(Some(&self.palette.background));
         }
         self.draw_rim();
-        self.draw_contents(view, chip_areas)
+        self.draw_contents(view, chip_areas)?;
+        if let Some(popup) = view.popup {
+            self.draw_menu(view, popup, self.look.width, view.window_height, view.confirming);
+        }
+        Ok(())
     }
 
     /// The search field and its results.

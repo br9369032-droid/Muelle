@@ -730,6 +730,23 @@ impl App {
     /// A click while a menu is open: on one of its items, or away from it.
     /// `None` when there is no menu.
     pub(super) fn popup_clicked(&mut self, x: f32, y: f32) -> Option<Action> {
+        // The plain search window's own menu.
+        if self.launch.is_none() {
+            let popup = self.popup.as_ref()?;
+            let Some(index) = popup.item_at(x, y, self.look.width, self.window_height()) else {
+                self.popup = None;
+                self.confirming = None;
+                return Some(Action::Redraw);
+            };
+            let choice = popup.items[index].clone();
+            if choice.confirms() && self.confirming != Some(index) {
+                self.confirming = Some(index);
+                return Some(Action::Redraw);
+            }
+            self.popup = None;
+            self.confirming = None;
+            return Some(self.choose(choice));
+        }
         let launch = self.launch.as_mut()?;
         let popup = launch.popup.as_ref()?;
         let Some(index) = popup.item_at(x, y, launch.width, launch.height) else {
@@ -751,7 +768,12 @@ impl App {
         // The results may still be those of one keystroke ago.
         self.ensure_search_current();
         if self.launch.is_none() {
-            return Action::None;
+            // The plain search window: a result's menu over the results.
+            self.confirming = None;
+            self.popup = self
+                .result_item(x, y)
+                .map(|items| Popup::new(items, (x, y)));
+            return Action::Redraw;
         }
         // Holding or right-clicking a pinned app edits the pinned list;
         // doing it again while editing leaves the edit mode.
@@ -815,7 +837,7 @@ impl App {
         let shown = (launch.screen().cells.iter())
             .filter(|(slot, _)| matches!(slot, Slot::Pinned(_)))
             .count();
-        let mut items = self.choices(&entry.target, &entry.name, true);
+        let mut items = self.choices(&entry.target, &entry.name, Kind::App);
         if let Slot::Pinned(place) = slot {
             let shifts = Shift::from(place, shown).into_iter();
             items.splice(..0, shifts.map(|to| Choice::Move(entry.target.clone(), to)));
@@ -824,8 +846,13 @@ impl App {
     }
 
     fn result_item(&mut self, x: f32, y: f32) -> Option<Vec<Choice>> {
-        let (left, top) = self.launch.as_ref()?.panel_origin(self.look.width);
-        let (x, y) = (x - left, y - top);
+        let (x, y) = match &self.launch {
+            Some(launch) => {
+                let (left, top) = launch.panel_origin(self.look.width);
+                (x - left, y - top)
+            }
+            None => (x, y),
+        };
         if x < 0.0 || x >= self.look.width {
             return None;
         }
@@ -835,15 +862,22 @@ impl App {
         let name = entry.name.clone();
         self.selected = row;
         match kind {
-            Kind::App => Some(self.choices(&target, &name, true)),
-            Kind::File | Kind::Folder => Some(self.choices(&target, &name, false)),
+            Kind::App | Kind::File | Kind::Folder => {
+                Some(self.choices(&target, &name, kind))
+            }
             _ => None,
         }
     }
 
     /// What can be done with `target`, in the order of Start's own menu.
-    fn choices(&mut self, target: &str, name: &str, app: bool) -> Vec<Choice> {
-        if !app {
+    fn choices(&mut self, target: &str, name: &str, kind: Kind) -> Vec<Choice> {
+        if kind == Kind::Folder {
+            return vec![
+                Choice::Open(target.to_string()),
+                Choice::CopyPath(target.to_string()),
+            ];
+        }
+        if kind == Kind::File {
             let mut items = vec![Choice::Open(target.to_string())];
             if launchpad::is_runnable(target) {
                 items.push(Choice::RunAsAdmin(target.to_string()));
@@ -869,7 +903,8 @@ impl App {
             if launchpad::is_runnable(&path) {
                 items.push(Choice::RunAsAdmin(path.clone()));
             }
-            items.push(Choice::Reveal(path));
+            items.push(Choice::Reveal(path.clone()));
+            items.push(Choice::CopyPath(path));
         }
         items.push(if self.hidden.contains(target) {
             Choice::Unhide(target.to_string())

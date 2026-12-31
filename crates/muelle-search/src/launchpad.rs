@@ -441,7 +441,7 @@ pub fn is_runnable(path: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| {
-            ["exe", "bat", "cmd", "msi", "lnk"]
+            ["exe", "bat", "cmd", "msi", "lnk", "msc", "cpl"]
                 .iter()
                 .any(|known| e.eq_ignore_ascii_case(known))
         })
@@ -512,6 +512,11 @@ impl Popup {
             width,
             hovered: None,
         }
+    }
+
+    /// How tall the menu is, breaks and padding included.
+    pub fn height(&self) -> f32 {
+        popup_height(&self.items)
     }
 
     pub fn area(&self, width: f32, height: f32) -> Area {

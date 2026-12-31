@@ -61,7 +61,7 @@ use crate::icons::{self, Loaded};
 use crate::ime;
 use crate::index;
 use crate::input::{self, Edit, Typing, key_down};
-use crate::launchpad::{Hidden, LaunchView, Slot};
+use crate::launchpad::{Hidden, LaunchView, Popup, Slot};
 use crate::mirror::Mirror;
 use crate::render::{self, Layout, Look, Renderer, View};
 use crate::search::{
@@ -199,6 +199,11 @@ struct App {
     only: Option<Kind>,
     /// Set while the window is the full-screen launcher.
     launch: Option<Launch>,
+    /// A result's menu in the plain search window (the launcher keeps
+    /// its own, in `Launch`).
+    popup: Option<Popup>,
+    /// The menu item waiting for a second click, as in the launcher.
+    confirming: Option<usize>,
     /// Set while the launcher is fading out.
     leaving: bool,
     /// How many more times to put the dock above the launcher.
@@ -443,6 +448,8 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         selected: 0,
         only: None,
         launch: None,
+        popup: None,
+        confirming: None,
         leaving: false,
         raises: 0,
         press: None,
@@ -1079,6 +1086,8 @@ impl App {
         }
         self.only = None;
         self.launch = None;
+        self.popup = None;
+        self.confirming = None;
         if self.config.keep_query && !launcher {
             self.field.select_all();
         } else {
@@ -1181,6 +1190,16 @@ impl App {
         Layout::new(&self.rows, self.panel_height(), chips, &self.look)
     }
 
+    /// The window's height: the results', or a menu's when one is open
+    /// over fewer rows than it needs.
+    fn window_height(&self) -> f32 {
+        let height = self.layout().height;
+        match &self.popup {
+            Some(popup) => height.max(popup.height() + 16.0),
+            None => height,
+        }
+    }
+
     /// The category chips, which ordinary searches have.
     fn chips(&self) -> Vec<(Kind, &'static str)> {
         match Query::parse(&self.field.text()) {
@@ -1212,7 +1231,7 @@ impl App {
                 (launch.height * self.scale).round() as i32,
             );
         }
-        let height = self.layout().height;
+        let height = self.window_height();
         (
             (self.look.width * self.scale).round() as i32,
             (height * self.scale).round() as i32,
@@ -1243,6 +1262,9 @@ impl App {
                 && self.launch.is_none(),
             look: self.look,
             launch: self.launch.as_ref(),
+            popup: self.popup.as_ref(),
+            confirming: self.confirming,
+            window_height: self.window_height(),
         };
         self.renderer.paint(self.window, self.scale, &view);
     }
@@ -1338,6 +1360,8 @@ impl App {
         if let Some(launch) = &mut self.launch {
             launch.popup = None;
         }
+        self.popup = None;
+        self.confirming = None;
         self.search_dirty = true;
         Action::Redraw
     }
@@ -1355,6 +1379,10 @@ impl App {
                     None => Action::None,
                 },
             };
+        }
+        if key == VK_ESCAPE && self.popup.take().is_some() {
+            self.confirming = None;
+            return Action::Redraw;
         }
         if let Some(action) = self.grid_key(key) {
             return action;
@@ -1446,6 +1474,17 @@ impl App {
         if self.on_grid() || self.launch.as_ref().is_some_and(|l| l.popup.is_some()) {
             let (x, y) = self.point(lparam);
             return self.grid_moved(x, y);
+        }
+        if self.popup.is_some() {
+            let (x, y) = self.point(lparam);
+            let (width, height) = (self.look.width, self.window_height());
+            let popup = self.popup.as_mut().expect("checked above");
+            let hovered = popup.item_at(x, y, width, height);
+            if popup.hovered == hovered {
+                return Action::None;
+            }
+            popup.hovered = hovered;
+            return Action::Redraw;
         }
         match self.row_under(lparam) {
             Some(row) if row != self.selected => {
@@ -2135,7 +2174,7 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
                 // Dragging by the search bar or a blank patch moves the
                 // window; rows and chips keep their clicks, and typing is
                 // untouched (the bar has no caret positioning to steal).
-                if app.launch.is_none() {
+                if app.launch.is_none() && app.popup.is_none() {
                     let (x, y) = app.point(lparam);
                     let on_bar = y < render::BAR_HEIGHT;
                     let blank = app.row_under(lparam).is_none()
