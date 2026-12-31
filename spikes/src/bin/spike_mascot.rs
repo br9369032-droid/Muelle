@@ -35,12 +35,10 @@ use windows::Win32::{
 
 fn main() {
     let act = match std::env::args().nth(1).as_deref() {
-        Some("nervous") => mascot::Act::Nervous,
-        Some("exhausted") => mascot::Act::Exhausted,
         Some("charging") => mascot::Act::Charging,
         Some("unplugged") => mascot::Act::Unplugged,
         Some("sleepy") => mascot::Act::Sleepy,
-        _ => mascot::Act::Fresh,
+        _ => mascot::Act::Greeting,
     };
     let out = std::path::PathBuf::from(std::env::args().nth(2).expect("out folder"));
     std::fs::create_dir_all(&out).unwrap();
