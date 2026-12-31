@@ -110,10 +110,12 @@ fn main() -> Result<()> {
             Ok(())
         }
         ["--restore"] => {
+            let icons_showing = muelle_shell::desktop_icons::visibility();
             app::request_quit();
             let restored = taskbar::give_back();
             muelle_shell::desktop_icons::release();
             muelle_shell::desktop_icons::finish();
+            muelle_shell::desktop_icons::restore_visibility(icons_showing);
             if !restored {
                 bail!(
                     "no se confirmó la restauración de la barra de Windows; se conserva el respaldo"
@@ -228,11 +230,13 @@ fn run_dock(recovered: bool) -> Result<()> {
             startup.elapsed().as_millis()
         ));
     }
+    let icons_showing = muelle_shell::desktop_icons::visibility();
     taskbar::give_back_on_exit();
     muelle_shell::desktop_icons::release();
     // Icons the work-area changes moved to another display go back before
     // the process, and the thread putting them back, end.
     muelle_shell::desktop_icons::finish();
+    muelle_shell::desktop_icons::restore_visibility(icons_showing);
     muelle_shell::desktop_icons::forget();
     muelle_shell::log::line(&format!(
         "cierre: escritorio devuelto en {} ms",

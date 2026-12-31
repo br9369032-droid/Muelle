@@ -621,3 +621,15 @@ fn an_icon_whose_spot_was_taken_stays_aside() {
     assert_eq!(after, now);
     assert_eq!(left, moved);
 }
+
+#[test]
+fn only_icons_hidden_by_the_exit_come_back() {
+    // Showing before, hidden after: the exit restoration hid them.
+    assert!(should_restore(Some(true), Some(false)));
+    // Already hidden before (the user, or PecoFence): stay hidden.
+    assert!(!should_restore(Some(false), Some(false)));
+    // Still showing, or either look could not tell: nothing to do.
+    assert!(!should_restore(Some(true), Some(true)));
+    assert!(!should_restore(None, Some(false)));
+    assert!(!should_restore(Some(true), None));
+}

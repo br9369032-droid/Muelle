@@ -61,8 +61,9 @@ use windows::{
                 SWFO_NEEDDISPATCH, ShellWindows, StrRetToStrW,
             },
             WindowsAndMessaging::{
-                FindWindowExW, GetShellWindow, GetSystemMetrics, SM_SHUTTINGDOWN, SMTO_ABORTIFHUNG,
-                SPI_SETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW,
+                FindWindowExW, GetParent, GetShellWindow, GetSystemMetrics, IsWindowVisible,
+                SM_SHUTTINGDOWN, SMTO_ABORTIFHUNG, SPI_SETWORKAREA, SW_SHOW,
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW, ShowWindow,
                 SystemParametersInfoW, WM_SETTINGCHANGE,
             },
         },
@@ -390,6 +391,106 @@ pub fn release() {
     });
     if arranges == Some(true) {
         lay_out(&[]);
+    }
+}
+
+/// Whether the desktop icons are showing now: `None` when Explorer's list
+/// view cannot be found. Muelle never hides the icons itself, but giving the
+/// taskbar and work area back on exit can leave Explorer's list view hidden
+/// (seen on a real machine, with PecoFence also managing the desktop), so
+/// exit paths note this first and [`restore_visibility`] checks it after.
+pub fn visibility() -> Option<bool> {
+    let list = desktop_list()?;
+    // SAFETY: Read-only query on Explorer's window; also covers a hidden
+    // SHELLDLL_DefView host above the list.
+    Some(unsafe { IsWindowVisible(list) }.as_bool())
+}
+
+/// Whether exit turned showing icons into hidden ones. Icons already hidden
+/// before exit were hidden by the user or another program (PecoFence's
+/// double-click, the desktop menu) and stay hidden.
+fn should_restore(before: Option<bool>, after: Option<bool>) -> bool {
+    before == Some(true) && after == Some(false)
+}
+
+/// Brings the icons back if they were showing when `before` was noted and
+/// the exit restoration hid them. Idempotent: showing icons are left alone.
+pub fn restore_visibility(before: Option<bool>) {
+    if shutting_down() || !should_restore(before, visibility()) {
+        return;
+    }
+    // The desktop menu's "show desktop icons" state. Only cleared when set:
+    // a hidden list with the value already clear just needs showing again.
+    if hide_icons_value() == Some(1) {
+        set_hide_icons(0);
+    }
+    if let Some(list) = desktop_list() {
+        // SAFETY: Showing Explorer's own desktop list view (and its host,
+        // in case that is the hidden one) is what the desktop menu does.
+        unsafe {
+            if let Ok(host) = GetParent(list) {
+                let _ = ShowWindow(host, SW_SHOW);
+            }
+            let _ = ShowWindow(list, SW_SHOW);
+        }
+    }
+    crate::log::line("iconos del escritorio recuperados tras el cierre");
+}
+
+const ADVANCED_KEY: windows::core::PCWSTR =
+    w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced");
+
+fn hide_icons_value() -> Option<u32> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let mut value = 0u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: Reads one DWORD into a stack buffer of exactly its size.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            ADVANCED_KEY,
+            w!("HideIcons"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    status.is_ok().then_some(value)
+}
+
+fn set_hide_icons(value: u32) {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, RegCloseKey,
+        RegCreateKeyExW, RegSetValueExW,
+    };
+    let mut key = HKEY::default();
+    // SAFETY: Opens the user's own Explorer Advanced key and writes one
+    // DWORD; the key is closed on every path past creation.
+    unsafe {
+        if RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            ADVANCED_KEY,
+            None,
+            None,
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut key,
+            None,
+        )
+        .is_err()
+        {
+            return;
+        }
+        let _ = RegSetValueExW(
+            key,
+            w!("HideIcons"),
+            None,
+            REG_DWORD,
+            Some(&value.to_le_bytes()),
+        );
+        let _ = RegCloseKey(key);
     }
 }
 

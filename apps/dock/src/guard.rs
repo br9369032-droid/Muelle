@@ -300,7 +300,7 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
             muelle_shell::log::line(&format!(
                 "el guardián no pudo abrir el dock (pid {pid}): {error}"
             ));
-            restore_desktop();
+            restore_desktop(muelle_shell::desktop_icons::visibility());
             muelle_shell::log::flush();
             return Ok(());
         }
@@ -321,18 +321,18 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
     let recovery = match channels {
         Ok(event) => event,
         Err(error) => {
-            restore_desktop();
+            restore_desktop(muelle_shell::desktop_icons::visibility());
             return Err(error.context("no se pudo abrir el canal de recuperación"));
         }
     };
-    let restart = match watch(pid, *process, *recovery, recovered) {
-        Ok(restart) => restart,
+    let (restart, icons_showing) = match watch(pid, *process, *recovery, recovered) {
+        Ok(outcome) => outcome,
         Err(error) => {
             muelle_shell::log::line(&format!("no se pudo supervisar Muelle: {error:#}"));
-            false
+            (false, muelle_shell::desktop_icons::visibility())
         }
     };
-    restore_desktop();
+    restore_desktop(icons_showing);
     drop(recovery);
     drop(process);
     // Never race the previous instance's mutex or the old guard's restoration.
@@ -352,9 +352,19 @@ pub fn run(pid: u32, recovered: bool) -> Result<()> {
     Ok(())
 }
 
-fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result<bool> {
+/// Returns whether to relaunch, and whether the desktop icons were showing
+/// before the exit: noted at every health tick, so a dock that dies without
+/// its own cleanup is judged by the last look while it lived. A clean exit
+/// is judged fresh, since the dock already restored the desktop itself.
+fn watch(
+    pid: u32,
+    process: HANDLE,
+    recovery: HANDLE,
+    recovered: bool,
+) -> Result<(bool, Option<bool>)> {
     let started = Instant::now();
     let mut health = Health::default();
+    let mut icons_showing = muelle_shell::desktop_icons::visibility();
     loop {
         // Reuse the existing health wait. A recovery request wakes immediately;
         // no new polling thread, timer or periodic allocation is needed.
@@ -365,21 +375,33 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result
             // The handle is already signaled, so this is the final status,
             // not STILL_ACTIVE. Do not resume a corrupted process or add a
             // second automatic retry policy on top of Task Scheduler.
-            match unsafe { GetExitCodeProcess(process, &mut code) } {
-                Ok(()) if code != 0 => muelle_shell::log::line(&format!(
-                    "el dock terminó de forma anormal (pid {pid}), código 0x{code:08X}"
-                )),
-                Err(error) => muelle_shell::log::line(&format!(
-                    "no se pudo leer el estado final del dock: {error}"
-                )),
-                _ => {}
+            let clean = match unsafe { GetExitCodeProcess(process, &mut code) } {
+                Ok(()) if code != 0 => {
+                    muelle_shell::log::line(&format!(
+                        "el dock terminó de forma anormal (pid {pid}), código 0x{code:08X}"
+                    ));
+                    false
+                }
+                Err(error) => {
+                    muelle_shell::log::line(&format!(
+                        "no se pudo leer el estado final del dock: {error}"
+                    ));
+                    false
+                }
+                _ => true,
+            };
+            if clean {
+                icons_showing = muelle_shell::desktop_icons::visibility();
             }
             // The UI may exit immediately after signaling its device loss.
-            return Ok(unsafe { WaitForSingleObject(recovery, 0) } == WAIT_OBJECT_0);
+            return Ok((
+                unsafe { WaitForSingleObject(recovery, 0) } == WAIT_OBJECT_0,
+                icons_showing,
+            ));
         }
         if wait.0 == WAIT_OBJECT_0.0 + 1 {
             muelle_shell::log::line("recuperación solicitada; se cierra la instancia anterior");
-            return stop_dock(pid, process, CLOSE_TIMEOUT_MS);
+            return Ok((stop_dock(pid, process, CLOSE_TIMEOUT_MS)?, icons_showing));
         }
         if wait != WAIT_TIMEOUT {
             anyhow::bail!("el guardián no pudo esperar al dock: {wait:?}");
@@ -401,8 +423,9 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result
             ));
             explain(pid);
             let stopped = stop_dock(pid, process, HUNG_CLOSE_TIMEOUT_MS)?;
-            return Ok(stopped && relaunch);
+            return Ok((stopped && relaunch, icons_showing));
         }
+        icons_showing = muelle_shell::desktop_icons::visibility();
         match health.observe(probe(pid)) {
             Verdict::Fine => {}
             Verdict::RestoreTaskbar => {
@@ -412,6 +435,7 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result
                 // Keep monitoring this process. An unrelated hung app must not
                 // hold the guard in window enumeration while it repairs the shell.
                 taskbar::give_back_on_exit();
+                muelle_shell::desktop_icons::restore_visibility(icons_showing);
                 // Apps must not wait on a hung window for their overlay calls.
                 muelle_shell::taskband::restore_after_exit();
                 explain(pid);
@@ -431,7 +455,7 @@ fn watch(pid: u32, process: HANDLE, recovery: HANDLE, recovered: bool) -> Result
                     "la interfaz de reemplazo volvió a bloquearse; se cierra sin relanzar"
                 });
                 let stopped = stop_dock(pid, process, HUNG_CLOSE_TIMEOUT_MS)?;
-                return Ok(stopped && relaunch);
+                return Ok((stopped && relaunch, icons_showing));
             }
         }
     }
@@ -521,12 +545,15 @@ fn probe(pid: u32) -> Probe {
     }
 }
 
-fn restore_desktop() {
+fn restore_desktop(icons_showing: Option<bool>) {
     // If the dock exited cleanly, repeating its restoration is harmless.
     taskbar::give_back_on_exit();
     muelle_shell::desktop_icons::release();
     // After a crash, icons that moved with the taskbar's return go back too.
     muelle_shell::desktop_icons::finish();
+    // Icons showing before the exit and hidden by the restoration come back;
+    // icons the user or PecoFence hid stay hidden.
+    muelle_shell::desktop_icons::restore_visibility(icons_showing);
     // And the taskbar's overlay calls, if the dock still held them.
     muelle_shell::taskband::restore_after_exit();
     // The dock turns off window transitions while it runs (genie effect); if
