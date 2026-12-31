@@ -41,16 +41,10 @@ fn migrate_legacy_explorer_pin(roster: &mut Roster) -> bool {
         .into_iter()
         .filter(|id| is_legacy_explorer_pin(id))
         .collect();
-    let recent_legacy: Vec<String> = roster
-        .recent()
-        .iter()
-        .filter(|id| is_legacy_explorer_pin(id))
-        .cloned()
-        .collect();
-    if pinned_legacy.is_empty() && recent_legacy.is_empty() {
+    if pinned_legacy.is_empty() {
         return false;
     }
-    if !pinned_legacy.is_empty() && !roster.is_pinned(&explorer) {
+    if !roster.is_pinned(&explorer) {
         let before = roster
             .pinned()
             .iter()
@@ -60,9 +54,6 @@ fn migrate_legacy_explorer_pin(roster: &mut Roster) -> bool {
     }
     for id in &pinned_legacy {
         roster.unpin(id);
-    }
-    for id in &recent_legacy {
-        roster.forget_recent(id);
     }
     true
 }
@@ -106,7 +97,7 @@ pub(super) fn roster_from(config: &Config) -> Roster {
             apps: group.apps.clone(),
         })
         .collect();
-    Roster::new(config.pinned.clone(), config.recent.clone()).with_groups(groups)
+    Roster::new(config.pinned.clone()).with_groups(groups)
 }
 
 pub(super) fn save_settings(roster: &Roster, config: &Config) {
@@ -132,7 +123,6 @@ pub(super) fn save_dock_config(
                 apps: group.apps.clone(),
             })
             .collect();
-        saved.recent = roster.recent().to_vec();
         saved.taskbar_pins.clone_from(&config.taskbar_pins);
         if toggle_hide {
             saved.auto_hide = !saved.hides_automatically();
@@ -194,12 +184,11 @@ impl App {
     }
 
     pub(super) fn apply_saved_config(&mut self, saved: Config) -> Result<()> {
-        // Pinned and recent apps belong to the dock; the settings app only
-        // changes the rest.
+        // Pinned apps belong to the dock; the settings app only changes
+        // the rest.
         let config = Config {
             pinned: self.config.pinned.clone(),
             groups: self.config.groups.clone(),
-            recent: self.config.recent.clone(),
             taskbar_pins: self.config.taskbar_pins.clone(),
             ..saved
         };
@@ -653,13 +642,11 @@ mod dock_preferences_tests {
         let legacy = "shell:AppsFolder\\Microsoft.Windows.Explorer";
         let config = Config {
             pinned: vec!["chrome.exe".into(), legacy.into()],
-            recent: vec![legacy.into()],
             ..Config::default()
         };
         let mut roster = roster_from(&config);
         assert!(migrate_legacy_explorer_pin(&mut roster));
         assert_eq!(roster.pinned(), [explorer.as_str(), "chrome.exe"]);
-        assert!(roster.recent().is_empty());
         assert!(!migrate_legacy_explorer_pin(&mut roster));
     }
 

@@ -40,6 +40,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "&Close",
     ungroup: "&Ungroup",
     add_separator: "Add Se&parator After",
+    add_separator_to_dock: "Add &Separator",
     settings: "Muelle &Settings…",
     run_as_admin: "Run as a&dministrator",
     task_manager: "Task &Manager",

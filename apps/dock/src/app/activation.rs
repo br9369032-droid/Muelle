@@ -1066,7 +1066,7 @@ impl App {
         } else {
             Vec::new()
         };
-        let recent_before = self.roster.recent().to_vec();
+        let now = Instant::now();
         let mut refined = false;
         for window in &self.windows {
             if let Some(profile) = muelle_shell::browser_profiles::Profile::parse(&window.app_id)
@@ -1075,46 +1075,19 @@ impl App {
                 refined |= self.roster.refine_pin(&profile.executable, &window.app_id);
             }
         }
-        let now = Instant::now();
-        self.recent_dedup.observe(
-            self.windows.iter().map(|window| window.app_id.as_str()),
-            now,
-        );
         // A pinned app that only hid its window is still open and keeps its
         // dot. One that is not pinned leaves the dock, as when it closes: its
         // place is the notification area (issue #343).
         let mut hidden = pinned_only(self.tracker.hidden_apps(), &self.roster);
         hidden.extend(self.apps_with_only_an_icon());
-        let explorer = explorer_id();
-        let icons = &self.icons;
-        let names = &self.names;
-        let mut changed = refined
-            | self.roster.sync_with_recent(
+        let changed = refined
+            | self.roster.sync(
                 self.windows
                     .iter()
                     .map(|window| window.app_id.as_str())
                     .chain(hidden.iter().map(String::as_str)),
-                |closed_id| {
-                    if closed_id == explorer {
-                        return false;
-                    }
-                    let name = icons
-                        .peek(closed_id, "")
-                        .map(|visual| visual.name.as_str())
-                        .or_else(|| names.get(closed_id).map(String::as_str));
-                    super::recent_dedup::should_remember_recent(closed_id, name)
-                },
             );
-        // A window first seen before its profile properties were ready must
-        // not leave a second, generic browser icon in the recent-app section.
-        for window in &self.windows {
-            if let Some(profile) = muelle_shell::browser_profiles::Profile::parse(&window.app_id) {
-                changed |= self.roster.forget_recent(&profile.executable);
-            }
-        }
-        changed |= self.prune_duplicate_recent(now);
-        changed |= self.roster.forget_recent(&explorer);
-        if refined || self.roster.recent() != recent_before.as_slice() {
+        if refined {
             save_settings(&self.roster, &self.config);
         }
 
@@ -1426,10 +1399,10 @@ mod external_launch_tests {
 
     #[test]
     fn external_launches_bounce_only_newly_opened_apps_once() {
-        let mut roster = Roster::new(
-            vec!["c:\\apps\\brave.exe".into(), "c:\\apps\\code.exe".into()],
-            Vec::new(),
-        );
+        let mut roster = Roster::new(vec![
+            "c:\\apps\\brave.exe".into(),
+            "c:\\apps\\code.exe".into(),
+        ]);
         // Code is already running; Brave is pinned but closed; Notepad is unpinned and closed.
         roster.sync(["c:\\apps\\code.exe"]);
 
@@ -1498,7 +1471,7 @@ mod external_launch_tests {
                 .is_some_and(|profile| !profile.is_default())
         );
 
-        let mut roster = Roster::new(vec![chrome.into()], Vec::new());
+        let mut roster = Roster::new(vec![chrome.into()]);
         roster.sync([chrome]);
 
         let windows = vec![win(1, &default_profile), win(2, &work_profile)];
@@ -1506,7 +1479,7 @@ mod external_launch_tests {
         assert_eq!(launched, vec![work_profile]);
 
         // Also skip when the generic browser pin is already bouncing from a dock click.
-        let closed_roster = Roster::new(vec![chrome.into()], Vec::new());
+        let closed_roster = Roster::new(vec![chrome.into()]);
         let mut bounces = HashMap::new();
         bounces.insert(
             chrome.into(),
@@ -1599,13 +1572,13 @@ mod external_launch_tests {
     #[test]
     fn an_unpinned_app_that_hides_its_window_leaves_the_dock() {
         let (pinned, unpinned) = ("c:\\pinned.exe", "c:\\unpinned.exe");
-        let mut roster = Roster::new(vec![pinned.into()], Vec::new());
+        let mut roster = Roster::new(vec![pinned.into()]);
         roster.sync([pinned, unpinned]);
         let hidden = pinned_only(vec![pinned.into(), unpinned.into()], &roster);
         roster.sync(hidden.iter().map(String::as_str));
         assert!(roster.is_running(pinned));
         assert!(!roster.is_running(unpinned));
-        assert_eq!(roster.recent(), [unpinned.to_owned()]);
+        assert_eq!(roster.apps().len(), 1);
     }
 
     #[test]

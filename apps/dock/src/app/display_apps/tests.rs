@@ -80,9 +80,8 @@ fn display_scopes_use_distinct_entry_lists_and_do_not_filter_the_shared_tracker(
     let app = &mut fixture.app;
     app.config.dock_apps = DockApps::Display;
     app.config.show_start = false;
-    app.config.show_recents = false;
     app.config.show_minimized = true;
-    app.roster = Roster::new(vec!["pin".into()], vec![]);
+    app.roster = Roster::new(vec!["pin".into()]);
     app.windows = vec![
         TrackedWindow {
             hwnd: 1,

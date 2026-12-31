@@ -372,7 +372,6 @@ pub fn run() -> Result<()> {
             started: false,
             stage: None,
             backdrop_startup: super::backdrops::StartupRecovery::default(),
-            recent_dedup: super::recent_dedup::RecentDedup::default(),
             hovering: false,
             hovered: None,
             preview_candidate: None,

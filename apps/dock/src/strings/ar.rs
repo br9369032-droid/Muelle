@@ -17,6 +17,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "إغلاق",
     ungroup: "فك التجميع",
     add_separator: "إضافة فاصل بعده",
+    add_separator_to_dock: "إضافة فاصل",
     settings: "إعدادات Muelle…",
     run_as_admin: "تشغيل كمسؤول",
     task_manager: "مدير المهام",

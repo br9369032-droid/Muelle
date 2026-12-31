@@ -61,7 +61,7 @@ use crate::icons::{self, Loaded};
 use crate::ime;
 use crate::index;
 use crate::input::{self, Edit, Typing, key_down};
-use crate::launchpad::{Hidden, Pins, Slot};
+use crate::launchpad::{Hidden, LaunchView, Slot};
 use crate::mirror::Mirror;
 use crate::render::{self, Layout, Look, Renderer, View};
 use crate::search::{
@@ -214,14 +214,23 @@ struct App {
     /// Wheel movement not yet enough to turn a page, and when one last turned.
     wheel: i32,
     turned: Option<Instant>,
-    pins: Pins,
     /// What Start showed when last read, and the way to read it again.
     start: launch::StartView,
+    /// Grid or list for the launcher's all apps, as last chosen there and
+    /// kept in `launchpad-view.txt` beside the settings.
+    launch_view: LaunchView,
+    /// The pinned app being dragged into a new place in the launcher's
+    /// edit mode, as its place among the pinned apps shown.
+    drag_pinned: Option<usize>,
+    /// Each listed app's id in the dock, once read: matching the dock's
+    /// pinned list to the launcher's apps asks the shell, so it is kept.
+    dock_ids: std::collections::HashMap<String, Option<String>>,
     /// `None` where Windows does not sort its apps.
     categories: Option<Categories>,
     start_requests: Sender<()>,
     start_views: Receiver<launch::StartView>,
-    /// The dock's pinned apps, suggested to the launcher.
+    /// The dock's pinned apps, in the dock's order: the launcher's pinned
+    /// section is this same list.
     dock_pins: Vec<String>,
     /// The dock's process, whose windows stay above the launcher.
     dock: u32,
@@ -416,6 +425,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
     // and keep only how often things are opened, for ranking.
     let _ = std::fs::remove_file(config_path.with_file_name("search-history.tsv"));
     let usage_path = config_path.with_file_name("search-usage.tsv");
+    let launch_view = launch::load_view(&config_path);
     let host_backdrop = init_window_style(window);
     let mut app = App {
         window,
@@ -440,8 +450,10 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         apps_changed: false,
         wheel: 0,
         turned: None,
-        pins: Pins::load(usage_path.with_file_name("launchpad-pins.txt")),
         start: launch::StartView::default(),
+        launch_view,
+        drag_pinned: None,
+        dock_ids: std::collections::HashMap::new(),
         categories: None,
         start_requests,
         start_views,
@@ -495,7 +507,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         composed: 0,
     };
     app.sync_hotkey();
-    // Start's pins are there for the launcher's first opening.
+    // How Start groups its apps is there for the launcher's first opening.
     if app.config.launchpad() {
         app.read_start();
     }
@@ -572,10 +584,18 @@ fn look(config: &SearchConfig, appearance: Appearance, tiles: Option<tiles::Styl
 
 /// What the dock's icons are on, which the launcher's follow. `None` keeps
 /// each app's own icon.
-/// The apps pinned to the dock, those in its groups too.
+/// The apps pinned to the dock, in the dock's order: a group's apps stand
+/// where the group stands, and the user's separators are not apps.
 fn dock_pins(config: &Config) -> Vec<String> {
-    let grouped = config.groups.iter().flat_map(|group| &group.apps);
-    config.pinned.iter().chain(grouped).cloned().collect()
+    let mut pins = Vec::new();
+    for id in &config.pinned {
+        match config.groups.iter().find(|group| group.id == *id) {
+            Some(group) => pins.extend(group.apps.iter().cloned()),
+            None if id.starts_with("muelle:separator:") => {}
+            None => pins.push(id.clone()),
+        }
+    }
+    pins
 }
 
 fn chosen_tiles(config: &Config) -> Option<tiles::Style> {
@@ -1707,7 +1727,7 @@ fn reload(window: HWND) {
         }
         return;
     }
-    // The dock also writes this file, for its pinned and recent apps.
+    // The dock also writes this file, for its pinned apps.
     let changed = with_app(|app| {
         app.config_stamp = stamp;
         // On their own, they change nothing on screen: only what a menu offers.
@@ -2094,12 +2114,15 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
                 return Action::None;
             }
             let (x, y) = app.point(lparam);
-            if app
-                .press
-                .is_some_and(|(px, py)| (x - px).abs().max((y - py).abs()) > HOLD_SLACK)
+            if let Some((px, py)) = app.press
+                && (x - px).abs().max((y - py).abs()) > HOLD_SLACK
             {
                 app.press = None;
-                if app.launch.as_mut().is_some_and(|l| l.let_go(true)) {
+                // In the launcher's edit mode, moving off a pinned app
+                // drags it into a new place instead of letting it go.
+                if !app.begin_pinned_drag(px, py)
+                    && app.launch.as_mut().is_some_and(|l| l.let_go(true))
+                {
                     app.time_drop();
                     redraw(window);
                 }

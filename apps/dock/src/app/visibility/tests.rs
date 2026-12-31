@@ -144,7 +144,6 @@ impl Fixture {
             started: false,
             stage: None,
             backdrop_startup: crate::app::backdrops::StartupRecovery::default(),
-            recent_dedup: crate::app::recent_dedup::RecentDedup::default(),
             hovering: false,
             hovered: None,
             preview_candidate: None,

@@ -1,7 +1,7 @@
 //! What the launcher shows while it is open.
 
 use crate::categories::Category;
-use crate::launchpad::{self, Apps, Popup, SEARCH_TOP, Screen, Slot};
+use crate::launchpad::{self, Apps, LaunchView, Popup, SEARCH_TOP, Screen, Slot};
 use crate::search::Entry;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,9 +23,8 @@ pub struct Launch {
     /// The screen's size, in device independent pixels.
     pub width: f32,
     pub height: f32,
+    /// The dock's pinned apps, in the dock's order: one shared list.
     pub pinned: Vec<Entry>,
-    /// New apps and files opened lately, each with its second line.
-    pub recommended: Vec<(Entry, String)>,
     pub apps: Vec<Entry>,
     /// The apps by category, as places in `apps`. Empty where Start does not
     /// show them so, and the apps go one by one.
@@ -34,6 +33,11 @@ pub struct Launch {
     pub inside: Option<(Category, usize)>,
     /// The search field has been clicked: the search bar is in its place.
     pub searching: bool,
+    /// Grid or list for all apps, remembered between openings.
+    pub view: LaunchView,
+    /// The pinned apps are being edited: drag to reorder, the badge on a
+    /// pinned app removes it, the badge on another app pins it.
+    pub editing: bool,
     pub page: usize,
     pub selected: Option<Slot>,
     pub popup: Option<Popup>,
@@ -51,11 +55,21 @@ impl Launch {
         let (width, height) = (self.width, self.height);
         if let Some(apps) = self.inside() {
             let apps = Apps::List(apps.len());
-            let mut screen = launchpad::screen(width, height, 0, 0, apps, self.page);
+            let mut screen = launchpad::screen(width, height, 0, apps, self.page);
             if let Some(&(_, area)) = screen.headings.first() {
                 screen.cells.push((Slot::Back, area));
             }
             return screen;
+        }
+        if self.view == LaunchView::List {
+            let rows = launchpad::letter_rows(&self.apps);
+            return launchpad::screen(
+                width,
+                height,
+                self.pinned.len(),
+                Apps::Rows(&rows),
+                self.page,
+            );
         }
         let sizes: Vec<usize> = self.groups.iter().map(|(_, apps)| apps.len()).collect();
         let apps = if sizes.is_empty() {
@@ -63,8 +77,7 @@ impl Launch {
         } else {
             Apps::Cards(&sizes)
         };
-        let (pinned, recommended) = (self.pinned.len(), self.recommended.len());
-        launchpad::screen(width, height, pinned, recommended, apps, self.page)
+        launchpad::screen(width, height, self.pinned.len(), apps, self.page)
     }
 
     /// The apps of the category being looked into, as places in `apps`.
@@ -104,7 +117,6 @@ impl Launch {
     pub fn entry(&self, slot: Slot) -> Option<&Entry> {
         match slot {
             Slot::Pinned(i) => self.pinned.get(i),
-            Slot::Recommended(i) => self.recommended.get(i).map(|(entry, _)| entry),
             Slot::App(i) => match self.inside() {
                 Some(apps) => self.apps.get(*apps.get(i)?),
                 None => self.apps.get(i),

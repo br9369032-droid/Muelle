@@ -8,7 +8,8 @@ use windows_numerics::Matrix3x2;
 use super::{Layout, Painter, View, color, glyph, rect};
 use crate::categories::Category;
 use crate::launchpad::{
-    self, Area, CARD, Choice, Heading, ICON, POPUP_BREAK, PREVIEW, PREVIEWS, Shift, Slot,
+    self, Area, CARD, Choice, Heading, ICON, LaunchView, POPUP_BREAK, PREVIEW, PREVIEWS, Shift,
+    Slot,
 };
 use crate::search::{Entry, Kind};
 use crate::state::Launch;
@@ -39,8 +40,6 @@ fn label(choice: &Choice, strings: &Strings) -> &'static str {
         Choice::Move(_, Shift::First) => strings.move_first,
         Choice::Move(_, Shift::Left(_)) => strings.move_left,
         Choice::Move(_, Shift::Right(_)) => strings.move_right,
-        Choice::PinToDock(_) => strings.pin_to_dock,
-        Choice::UnpinFromDock(_) => strings.unpin_from_dock,
         Choice::Pin(_) => strings.pin,
         Choice::Unpin(_) => strings.unpin,
         Choice::Open(_) => strings.open,
@@ -69,8 +68,8 @@ fn symbol(choice: &Choice) -> &'static str {
         Choice::Move(_, Shift::First) => "\u{E742}",
         Choice::Move(_, Shift::Left(_)) => "\u{E72B}",
         Choice::Move(_, Shift::Right(_)) => "\u{E72A}",
-        Choice::Pin(_) | Choice::PinToDock(_) => "\u{E718}",
-        Choice::Unpin(_) | Choice::UnpinFromDock(_) => "\u{E77A}",
+        Choice::Pin(_) => "\u{E718}",
+        Choice::Unpin(_) => "\u{E77A}",
         Choice::Open(_) => "\u{E8A7}",
         Choice::RunAsAdmin(_) => "\u{E7EF}",
         Choice::Reveal(_) => "\u{E838}",
@@ -114,6 +113,8 @@ impl Painter<'_> {
             match slot {
                 Slot::Search if launch.searching => self.draw_results(view, launch, chip_areas)?,
                 Slot::Search => self.draw_pill(view, area),
+                Slot::GridView => self.draw_view_switch(view, launch, area, LaunchView::Grid),
+                Slot::ListView => self.draw_view_switch(view, launch, area, LaunchView::List),
                 Slot::Page(i) => {
                     let (x, y) = (area.left + 7.0, area.top + 7.0);
                     let dot = if i == launch.page {
@@ -159,7 +160,15 @@ impl Painter<'_> {
         for &(heading, area) in &screen.headings {
             let title = match heading {
                 Heading::Pinned => view.strings.pinned,
-                Heading::Recommended => view.strings.recommended,
+                Heading::Letter(letter) => {
+                    self.text(
+                        &letter.to_string(),
+                        &self.formats.section,
+                        of(area),
+                        self.palette.muted,
+                    );
+                    continue;
+                }
                 Heading::AllApps => match launch.inside {
                     Some((category, _)) => {
                         self.draw_way_back(view, category, area, launch.selected);
@@ -179,15 +188,17 @@ impl Painter<'_> {
                 Slot::Pinned(_) | Slot::App(_) => {
                     if let Some(app) = launch.entry(slot) {
                         let faded = launch.show_hidden && view.hidden.contains(&app.target);
-                        self.draw_app(app, area, selected, held, faded)?;
+                        if launch.view == LaunchView::List && matches!(slot, Slot::App(_)) {
+                            self.draw_list_app(app, area, selected, faded)?;
+                        } else {
+                            self.draw_app(app, area, selected, held, faded)?;
+                        }
+                        if launch.editing {
+                            self.draw_badge(launch, slot, area);
+                        }
                     }
                 }
                 Slot::Card(group) => self.draw_card(view, launch, group, area)?,
-                Slot::Recommended(i) => {
-                    if let Some((file, when)) = launch.recommended.get(i) {
-                        self.draw_recent(file, when, area, selected)?;
-                    }
-                }
                 _ => {}
             }
         }
@@ -380,38 +391,70 @@ impl Painter<'_> {
         Ok(true)
     }
 
-    fn draw_recent(&mut self, file: &Entry, when: &str, area: Area, selected: bool) -> Result<()> {
-        let (left, top) = (area.left + 8.0, area.top);
-        let right = area.left + area.width - 8.0;
+    /// One app in the list view: its icon and name on a row.
+    fn draw_list_app(&mut self, app: &Entry, area: Area, selected: bool, faded: bool) -> Result<()> {
         if selected {
             self.fill(
-                rect(left, top, right, top + area.height - 2.0),
+                rect(
+                    area.left + 8.0,
+                    area.top + 2.0,
+                    area.left + area.width - 8.0,
+                    area.top + area.height - 2.0,
+                ),
                 10.0,
                 self.palette.chip,
             );
         }
-        let icon = rect(left + 10.0, top + 10.0, left + 42.0, top + 42.0);
-        if !self.draw_icon(&launchpad::large(&file.target), icon)? {
-            self.text(
-                glyph(Kind::File),
-                &self.formats.glyph,
-                icon,
-                self.palette.text,
-            );
+        let icon = rect(area.left + 24.0, area.top + 6.0, area.left + 60.0, area.top + 42.0);
+        if !self.draw_tile(&launchpad::large(&app.target), icon)? {
+            self.fill(icon, 8.0, self.palette.chip);
+            self.text(glyph(Kind::App), &self.formats.glyph, icon, self.palette.text);
         }
+        let ink = if faded { self.palette.faint } else { self.palette.text };
         self.text(
-            &file.name,
+            &app.name,
             &self.formats.name,
-            rect(left + 54.0, top + 5.0, right - 8.0, top + 28.0),
-            self.palette.text,
-        );
-        self.text(
-            when,
-            &self.formats.detail,
-            rect(left + 54.0, top + 27.0, right - 8.0, top + 45.0),
-            self.palette.muted,
+            rect(
+                area.left + 76.0,
+                area.top,
+                area.left + area.width - 56.0,
+                area.top + area.height,
+            ),
+            ink,
         );
         Ok(())
+    }
+
+    /// The edit mode's badge: a minus on a pinned app, a plus on one of
+    /// all apps.
+    fn draw_badge(&self, launch: &Launch, slot: Slot, area: Area) {
+        let Some((x, y)) = launchpad::badge_center(slot, area, launch.view) else {
+            return;
+        };
+        let badge = rect(x - 13.0, y - 13.0, x + 13.0, y + 13.0);
+        self.fill(badge, 13.0, self.palette.chip);
+        self.outline(badge, 13.0);
+        let symbol = if matches!(slot, Slot::Pinned(_)) {
+            "\u{E738}"
+        } else {
+            "\u{E710}"
+        };
+        self.text(symbol, &self.formats.small_glyph, badge, self.palette.text);
+    }
+
+    /// One half of the grid/list switch beside the search field.
+    fn draw_view_switch(&self, view: &View, launch: &Launch, area: Area, which: LaunchView) {
+        let chosen = launch.view == which;
+        if chosen {
+            self.fill(of(area), area.height / 2.0, self.palette.chip);
+            self.outline(of(area), area.height / 2.0);
+        }
+        let label = match which {
+            LaunchView::Grid => view.strings.grid_view,
+            LaunchView::List => view.strings.list_view,
+        };
+        let ink = if chosen { self.palette.text } else { self.palette.muted };
+        self.text(label, &self.formats.label, of(area), ink);
     }
 
     fn outline(&self, area: D2D_RECT_F, radius: f32) {
@@ -528,9 +571,9 @@ mod tests {
 
     use super::super::Renderer;
     use super::*;
-    use crate::launchpad::{Hidden, POWER_WIDTH, Pins, Popup, USER_MENU_WIDTH};
+    use crate::launchpad::{Hidden, POWER_WIDTH, Popup, USER_MENU_WIDTH};
     use crate::textfield::TextField;
-    use crate::{categories, dates, icons, index};
+    use crate::{categories, icons, index};
 
     unsafe extern "system" fn proc(
         window: HWND,
@@ -555,27 +598,17 @@ mod tests {
         let apps = launchpad::all_apps(&index::apps()?);
         let known = categories::read(&apps).unwrap_or_default();
         let nowhere = std::env::temp_dir().join("muelle-launcher-test-none");
-        let start = muelle_shell::start_pins::pinned().unwrap_or_default();
-        let pinned = Pins::load(nowhere.clone()).entries(&apps, &start);
-        let added = launchpad::added_lately();
-        let new = apps
-            .iter()
-            .filter(|app| added.contains(&app.name) && app.target != launchpad::OURSELVES)
-            .take(1)
-            .map(|app| (app.clone(), strings.recently_added.to_string()));
-        let files = launchpad::recent_files(5).into_iter().map(|file| {
-            let when = file.modified.and_then(|time| dates::ago(time, strings));
-            (file, when.unwrap_or_default())
-        });
+        let pinned: Vec<Entry> = apps.iter().take(8).cloned().collect();
         let mut launch = Launch {
             width: SIZE.0,
             height: SIZE.1,
             pinned,
-            recommended: new.chain(files).collect(),
             groups: categories::group(&apps, &known, |_| 0),
             apps,
             inside: None,
             searching: false,
+            view: LaunchView::Grid,
+            editing: false,
             page: 0,
             selected: Some(Slot::Preview(0, 1)),
             popup: None,
@@ -618,9 +651,8 @@ mod tests {
         let mut renderer = Renderer::new()?;
         let (requests, loaded) = icons::spawn(window, 0);
         let mut wanted: Vec<String> = launch
-            .recommended
+            .pinned
             .iter()
-            .map(|(entry, _)| entry)
             .chain(&launch.apps)
             .map(|entry| launchpad::large(&entry.target))
             .collect();
@@ -685,7 +717,6 @@ mod tests {
                     Choice::Unpin(app()),
                     Choice::RunAsAdmin(app()),
                     Choice::Reveal(app()),
-                    Choice::PinToDock(app()),
                     Choice::Hide(app()),
                     Choice::Uninstall(crate::uninstall::Removal::Settings),
                 ]);

@@ -37,7 +37,6 @@ mod pin_sync;
 mod postcards;
 mod preferences;
 mod previews;
-mod recent_dedup;
 mod rendering;
 mod status_menus;
 mod system_menu;
@@ -372,7 +371,6 @@ const CMD_RUN_AS_ADMIN: u32 = 11;
 const CMD_TASK_MANAGER: u32 = 13;
 const CMD_WINDOWS_SETTINGS: u32 = 20;
 const CMD_UNGROUP: u32 = 15;
-const CMD_FORGET_RECENT: u32 = 17;
 const CMD_END_TASK: u32 = 18;
 const CMD_HIDE_FIXED: u32 = 19;
 const CMD_ADD_SEPARATOR: u32 = 10;
@@ -1032,7 +1030,6 @@ pub(crate) struct App {
     started: bool,
     stage: Option<Stage>,
     backdrop_startup: backdrops::StartupRecovery,
-    recent_dedup: recent_dedup::RecentDedup,
     hovering: bool,
     hovered: Option<usize>,
     preview_candidate: Option<String>,

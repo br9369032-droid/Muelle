@@ -17,6 +17,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "বন্ধ করুন",
     ungroup: "গ্রুপ ভাঙুন",
     add_separator: "পরে বিভাজক যোগ করুন",
+    add_separator_to_dock: "বিভাজক যোগ করুন",
     settings: "Muelle সেটিংস…",
     run_as_admin: "প্রশাসক হিসেবে চালান",
     task_manager: "টাস্ক ম্যানেজার",

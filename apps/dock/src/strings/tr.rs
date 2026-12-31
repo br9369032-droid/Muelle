@@ -49,6 +49,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "&Kapat",
     ungroup: "Grubu &Çöz",
     add_separator: "Sonrasına Ayırıcı &Ekle",
+    add_separator_to_dock: "Ayırıcı &Ekle",
     settings: "Muelle A&yarları…",
     run_as_admin: "Yönetici olarak ç&alıştır",
     task_manager: "Görev Yö&neticisi",

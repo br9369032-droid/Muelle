@@ -167,7 +167,6 @@ pub fn update_preferences(
                             | "pinned"
                             | "groups"
                             | "pinnedFolders"
-                            | "recent"
                             | "taskbarPins"
                     )
                 {

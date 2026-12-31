@@ -49,6 +49,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "닫기(&C)",
     ungroup: "그룹 해제(&U)",
     add_separator: "뒤에 구분선 추가(&P)",
+    add_separator_to_dock: "구분선 추가(&P)",
     settings: "Muelle 설정(&S)…",
     run_as_admin: "관리자 권한으로 실행(&D)",
     task_manager: "작업 관리자(&M)",

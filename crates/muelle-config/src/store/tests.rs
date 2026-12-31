@@ -253,7 +253,7 @@ fn load_should_give_older_files_the_new_behavior_defaults() {
     fs::write(&path, r#"{"version":1,"iconSize":56}"#).ok();
     let config = load(&path).ok().flatten().unwrap_or_default();
     assert_eq!(config.icon_size, 56);
-    assert!(config.show_indicators && config.show_recents && config.bounce_on_open);
+    assert!(config.show_indicators && config.bounce_on_open);
     assert!(!config.accessory_battery);
     assert!(!config.show_minimized);
     assert!(config.jump_lists);
@@ -294,11 +294,11 @@ fn load_should_read_the_behavior_settings() {
     save(&path, &Config::default()).ok();
     fs::write(
         &path,
-        r#"{"activeAppClick":"nothing","showRecents":false,"bounceOnOpen":false}"#,
+        r#"{"activeAppClick":"nothing","bounceOnOpen":false}"#,
     )
     .ok();
     let config = load(&path).ok().flatten().unwrap_or_default();
-    assert!(!config.show_recents && !config.bounce_on_open);
+    assert!(!config.bounce_on_open);
 }
 
 #[test]

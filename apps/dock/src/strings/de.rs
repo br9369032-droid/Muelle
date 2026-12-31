@@ -40,6 +40,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "&Schließen",
     ungroup: "Gruppe &auflösen",
     add_separator: "&Trennlinie danach einfügen",
+    add_separator_to_dock: "&Trennlinie einfügen",
     settings: "Muelle-&Einstellungen…",
     run_as_admin: "Als &Administrator ausführen",
     task_manager: "Task-&Manager",
