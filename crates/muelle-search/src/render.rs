@@ -48,7 +48,7 @@ use muelle_shell::icons::IconImage;
 use muelle_shell::tiles;
 
 /// All sizes are in device independent pixels.
-pub(crate) const BAR_HEIGHT: f32 = 56.0;
+pub(crate) const BAR_HEIGHT: f32 = 52.0;
 /// The row of category chips under the search bar.
 const CHIPS_HEIGHT: f32 = 36.0;
 const CHIP_HEIGHT: f32 = 22.0;
@@ -189,6 +189,7 @@ pub struct View<'a> {
     pub selected: usize,
     pub caret_visible: bool,
     pub everything_off: bool,
+    pub everything_indexing: bool,
     pub look: Look,
     /// Set when the window is the full-screen launcher.
     pub launch: Option<&'a Launch>,
@@ -912,19 +913,19 @@ impl Painter<'_> {
         unsafe {
             let size = self.target.surface.GetSize();
             let width = self.look.width.min(size.width);
-            for (inset, alpha) in [(3.5, 0.05), (2.5, 0.09), (1.5, 0.14)] {
-                let ring = D2D1_ROUNDED_RECT {
-                    rect: rect(inset, inset, width - inset, size.height - inset),
-                    radiusX: (self.look.corners - inset).max(0.0),
-                    radiusY: (self.look.corners - inset).max(0.0),
-                };
-                let mut shade = self.palette.rim;
-                shade.a = alpha;
-                self.target.brush.SetColor(&shade);
-                self.target
-                    .surface
-                    .DrawRoundedRectangle(&ring, &self.target.brush, 1.0, None);
-            }
+            // One soft inner ring only: stacked rings banded visibly on
+            // light wallpapers and read as a square shadow at the corners.
+            let ring = D2D1_ROUNDED_RECT {
+                rect: rect(1.5, 1.5, width - 1.5, size.height - 1.5),
+                radiusX: (self.look.corners - 1.5).max(0.0),
+                radiusY: (self.look.corners - 1.5).max(0.0),
+            };
+            let mut shade = self.palette.rim;
+            shade.a = 0.10;
+            self.target.brush.SetColor(&shade);
+            self.target
+                .surface
+                .DrawRoundedRectangle(&ring, &self.target.brush, 1.0, None);
             let rim = D2D1_ROUNDED_RECT {
                 rect: rect(0.75, 0.75, width - 0.75, size.height - 0.75),
                 radiusX: (self.look.corners - 0.75).max(0.0),
@@ -978,7 +979,7 @@ impl Painter<'_> {
         }
         let width = self.look.width;
         self.fill(
-            rect(0.0, BAR_HEIGHT - 1.0, width, BAR_HEIGHT),
+            rect(18.0, BAR_HEIGHT - 1.0, width - 18.0, BAR_HEIGHT),
             0.0,
             self.palette.line,
         );
@@ -1113,9 +1114,13 @@ impl Painter<'_> {
             self.palette.muted,
         );
         let mut right = self.look.text_right();
-        if view.everything_off {
+        if view.everything_off || view.everything_indexing {
             self.text(
-                view.strings.everything_off,
+                if view.everything_off {
+                    view.strings.everything_off
+                } else {
+                    view.strings.everything_indexing
+                },
                 &self.formats.status,
                 rect(right - 230.0, 0.0, right, BAR_HEIGHT),
                 self.palette.muted,

@@ -100,6 +100,9 @@ pub struct Response {
     /// tell "not running" (and say files cannot be searched) from "ran and
     /// found nothing".
     pub running: bool,
+    /// Total items in Everything's index (from the reply header), so the
+    /// caller can tell "still scanning" (0) from "searched, found none".
+    pub indexed: Option<u32>,
     pub files: Vec<Entry>,
 }
 
@@ -156,13 +159,13 @@ pub fn spawn(window: HWND, message: u32) -> (Sender<Request>, Receiver<Response>
             while let Ok(newer) = incoming.recv_timeout(PAUSE) {
                 request = newer;
             }
-            let (running, files) = reply.map_or((false, Vec::new()), |reply| {
-                query(reply, &request.text)
-            });
+            let (running, indexed, files) =
+                reply.map_or((false, None, Vec::new()), |reply| query(reply, &request.text));
             if outgoing
                 .send(Response {
                     id: request.id,
                     running,
+                    indexed,
                     files,
                 })
                 .is_err()
@@ -265,42 +268,63 @@ fn find_everything() -> Option<HWND> {
 /// Everything is running and what it found. Counts and failure stages are
 /// logged (never the typed text), so a "connected but finds nothing" report
 /// can be told apart from a timeout or a rejected query.
-fn query(reply: HWND, text: &str) -> (bool, Vec<Entry>) {
+fn query(reply: HWND, text: &str) -> (bool, Option<u32>, Vec<Entry>) {
     if !should_query(text) {
-        return (is_running(), Vec::new());
+        return (is_running(), None, Vec::new());
     }
-    // Probe on every query: an Everything the user opened themselves is
-    // used as it is, and "not running" must cost nothing.
     let Some(everything) = find_everything() else {
         muelle_shell::log::line("everything: query skipped, not running");
-        return (false, Vec::new());
+        return (false, None, Vec::new());
     };
-    let found = ask(reply, everything, &literal_query(text));
-    if !found.is_empty() {
-        return (true, found);
-    }
-    // A pasted path that matches nothing may have moved: try its last
-    // segment on its own before giving up.
-    if let Some(segment) = last_segment(text) {
-        let found = ask(reply, everything, &literal_query(&segment));
+    let started = Instant::now();
+    // Stage 1: quoted words, path matching. Stage 2: unquoted (a quoted
+    // phrase containing '-' or '.' can miss in some Everything builds).
+    // Stage 3: quoted, name-only. Each stage logs counts, never the text.
+    let stages: [(String, u32, &str); 3] = [
+        (literal_query(text), MATCH_PATH, "quoted+path"),
+        (text.split_whitespace().collect::<Vec<_>>().join(" "), MATCH_PATH, "plain+path"),
+        (literal_query(text), 0, "quoted+name"),
+    ];
+    let mut indexed = None;
+    for (search, flags, stage) in stages {
+        let (total, found) = ask(reply, everything, &search, flags);
+        let _ = total;
+        muelle_shell::log::line(&format!(
+            "everything: stage={stage} query_len={} results={} elapsed_ms={}",
+            text.chars().count(),
+            found.len(),
+            started.elapsed().as_millis()
+        ));
         if !found.is_empty() {
-            muelle_shell::log::line(&format!(
-                "everything: path query empty, last segment found {}",
-                found.len()
-            ));
-            return (true, found);
+            return (true, indexed, found);
         }
     }
-    (true, found)
+    if let Some(segment) = last_segment(text) {
+        let (_total, found) = ask(reply, everything, &literal_query(&segment), MATCH_PATH);
+        if !found.is_empty() {
+            return (true, indexed, found);
+        }
+    }
+    // Empty search: totitems is the whole index size. Zero means the
+    // first folder scan has not landed anything yet.
+    let (probe, _) = ask(reply, everything, "", 0);
+    indexed = probe;
+    muelle_shell::log::line(&format!("everything: index probe total={indexed:?}"));
+    if indexed == Some(0) {
+        muelle_shell::log::line(
+            "everything: index is empty — first folder scan has not finished (or no folders indexed)",
+        );
+    }
+    (true, indexed, Vec::new())
 }
 
 /// Sends one already-built search string and waits for the reply list.
-fn ask(reply: HWND, everything: HWND, search: &str) -> Vec<Entry> {
+fn ask(reply: HWND, everything: HWND, search: &str, flags: u32) -> (Option<u32>, Vec<Entry>) {
     REPLY.with(|slot| *slot.borrow_mut() = None);
     let encoded = encode_query(
         reply.0 as usize,
         COPYDATA_REPLY,
-        MATCH_PATH,
+        flags,
         0,
         MAX_RESULTS as u32,
         search,
@@ -329,7 +353,7 @@ fn ask(reply: HWND, everything: HWND, search: &str) -> Vec<Entry> {
             "everything: query not accepted (delivered={}, accepted={accepted})",
             delivered.0
         ));
-        return Vec::new();
+        return (None, Vec::new());
     }
     // The reply is a sent message to this thread's window, so pump until it
     // lands or the timeout passes. It may already have arrived reentrantly
@@ -338,16 +362,19 @@ fn ask(reply: HWND, everything: HWND, search: &str) -> Vec<Entry> {
     loop {
         if let Some(bytes) = REPLY.with(|slot| slot.borrow_mut().take()) {
             let found = entries(&bytes);
+            let total = bytes.get(8..12).map(|b| {
+                u32::from_ne_bytes([b[0], b[1], b[2], b[3]])
+            });
             muelle_shell::log::line(&format!(
-                "everything: {} result(s) from {} reply bytes",
+                "everything: {} result(s), totitems={total:?}, {} reply bytes",
                 found.len(),
                 bytes.len()
             ));
-            return found;
+            return (total, found);
         }
         if Instant::now() >= deadline {
             muelle_shell::log::line("everything: query timed out waiting for the reply");
-            return Vec::new();
+            return (None, Vec::new());
         }
         let mut message = MSG::default();
         // SAFETY: Pumping this thread's own queue; only the reply window
@@ -800,7 +827,7 @@ fn merged_ini(existing: &str, drives: &[String]) -> String {
             folders.extend(
                 value
                     .split(',')
-                    .map(str::trim)
+                    .map(|folder| folder.trim().trim_matches('"').trim())
                     .filter(|folder| !folder.is_empty())
                     .map(str::to_owned),
             );
@@ -825,7 +852,10 @@ fn merged_ini(existing: &str, drives: &[String]) -> String {
     for (key, value) in FORCED_KEYS {
         out.push_str(&format!("{key}={value}\n"));
     }
-    out.push_str(&format!("folders={}\n", folders.join(",")));
+    // Everything writes folder paths quoted; unquoted roots were not
+    // picked up as folder indexes at all on the user's machine.
+    let quoted: Vec<String> = folders.iter().map(|f| format!("\"{f}\"")).collect();
+    out.push_str(&format!("folders={}\n", quoted.join(",")));
     // Watch every folder for changes, and rescan each once a day at 03:00
     // (folder_update_types: 2 = daily) instead of rescanning constantly.
     out.push_str(&format!(
@@ -838,6 +868,14 @@ fn merged_ini(existing: &str, drives: &[String]) -> String {
     ));
     out.push_str(&format!("folder_update_days={}\n", vec!["0"; count].join(",")));
     out.push_str(&format!("folder_update_ats={}\n", vec!["3"; count].join(",")));
+    out.push_str(&format!(
+        "folder_update_intervals={}\n",
+        vec!["6"; count].join(",")
+    ));
+    out.push_str(&format!(
+        "folder_update_interval_types={}\n",
+        vec!["1"; count].join(",")
+    ));
     for line in kept {
         out.push_str(&line);
         out.push('\n');
@@ -861,6 +899,7 @@ const FORCED_KEYS: &[(&str, &str)] = &[
     ("http_server_enabled", "0"),
     ("check_for_updates_on_startup", "0"),
     ("auto_include_fixed_volumes", "0"),
+    ("ntfs_volume_includes", "0"),
     ("auto_include_removable_volumes", "0"),
     ("auto_include_fixed_refs_volumes", "0"),
     ("auto_include_removable_refs_volumes", "0"),
@@ -888,7 +927,7 @@ mod bundled_tests {
         assert!(ini.contains("etp_server_enabled=0\n"));
         assert!(ini.contains("auto_include_fixed_volumes=0\n"));
         // The user's folder survives, and both drive roots are indexed.
-        assert!(ini.contains("folders=D:\\portable,C:\\,D:\\\n"), "{ini}");
+        assert!(ini.contains("folders=\"D:\\portable\",\"C:\\",\"D:\\"\n"), "{ini}");
         assert!(ini.contains("folder_monitor_changes=1,1,1\n"));
         assert!(ini.contains("custom_key=keep\n"));
         // Merging again changes nothing.

@@ -401,16 +401,22 @@ impl Gfx {
         scale: f32,
         ink: Ink,
     ) -> Result<LabelBrush> {
-        let (width, height) = ((23.0 * scale).round(), (11.0 * scale).round());
+        let (width, height) = ((27.0 * scale).round(), (14.0 * scale).round());
         let brush = self.draw(width as u32, height as u32, |dc| {
-            let stroke = (1.1 * scale).max(1.0);
+            let stroke = (1.0 * scale).max(1.0);
             let cap = 2.0 * scale;
             let body_right = width - cap - stroke;
             let ink = battery_ink(percent, ink);
             let level = battery_fill_color(percent, ink);
             // SAFETY: The brushes live for the drawing calls.
             unsafe {
-                let outline = dc.CreateSolidColorBrush(&ink.color(), None)?;
+                // Grey, translucent like the neighbouring glyphs on the
+                // light-grey bar, not a solid black block; low stays red.
+                let mut outline_color = ink.color();
+                if percent >= BATTERY_LOW_PERCENT { outline_color.a *= 0.75; }
+                let mut level = level;
+                if percent >= BATTERY_LOW_PERCENT { level.a *= 0.55; }
+                let outline = dc.CreateSolidColorBrush(&outline_color, None)?;
                 let fill = dc.CreateSolidColorBrush(&level, None)?;
                 dc.DrawRoundedRectangle(
                     &D2D1_ROUNDED_RECT {

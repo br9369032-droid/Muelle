@@ -59,6 +59,7 @@ pub struct Strings {
     /// Shown in the empty search field.
     pub placeholder: &'static str,
     pub everything_off: &'static str,
+    pub everything_indexing: &'static str,
 
     pub top_hit: &'static str,
     pub applications: &'static str,

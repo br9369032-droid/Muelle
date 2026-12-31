@@ -361,6 +361,8 @@
   "searchEverything": "使用 Everything 全碟搜尋",
   "searchEverythingHint": "檔案和資料夾透過 Everything 依名稱全碟搜尋；Everything 未執行時搜不到檔案。",
   "searchEverythingConnected": "已連接",
+  "searchEverythingReady": "索引就绪",
+  "searchEverythingIndexing": "索引中（首次扫描）",
   "searchEverythingNotRunning": "未執行，檔案搜不到",
   "searchEverythingAutostart": "隨 Muelle 自動啟動 Everything",
   "searchEverythingAutostartHint": "隨包的便攜版以目前使用者執行，對所有固定磁碟做資料夾索引：不裝服務、不需要管理員、不彈 UAC；刪掉 Muelle 資料夾即刪乾淨。你自己已在執行的 Everything 不會被重複啟動或關閉。",

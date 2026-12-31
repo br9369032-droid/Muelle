@@ -250,6 +250,7 @@ struct App {
     bundled: Option<everything::Bundled>,
     /// Whether Everything answered the last query at all.
     everything_running: bool,
+    everything_indexed: Option<u32>,
     /// Dragging the search window: where in it the button went down (screen
     /// coordinates of the grab offset), and whether it has moved yet.
     drag: Option<(i32, i32, bool)>,
@@ -475,6 +476,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         index_updates,
         bundled: None,
         everything_running: everything::is_running(),
+        everything_indexed: None,
         drag: None,
         icon_requests,
         icon_results,
@@ -981,6 +983,9 @@ impl App {
             // Answers to earlier searches are out of date.
             if response.id == self.everything_id {
                 self.everything_running = response.running;
+                if response.indexed.is_some() {
+                    self.everything_indexed = response.indexed;
+                }
                 self.everything_files = response.files;
                 changed = true;
             }
@@ -1258,6 +1263,11 @@ impl App {
             caret_visible: self.caret_visible,
             everything_off: self.config.everything
                 && !self.everything_running
+                && !self.field.is_empty()
+                && self.launch.is_none(),
+            everything_indexing: self.config.everything
+                && self.everything_running
+                && self.everything_indexed == Some(0)
                 && !self.field.is_empty()
                 && self.launch.is_none(),
             look: self.look,

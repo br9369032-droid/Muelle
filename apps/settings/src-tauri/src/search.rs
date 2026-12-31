@@ -243,6 +243,8 @@ pub struct SearchStatus {
     everything: bool,
     /// The bundled Everything's version, when there is one.
     everything_version: Option<String>,
+    /// Bundled index database size; 0/absent means first scan not done.
+    everything_db_bytes: u64,
 }
 
 #[tauri::command]
@@ -257,6 +259,11 @@ pub async fn search_status() -> Result<SearchStatus, String> {
             dictionary: search_link::dictionary_installed(),
             everything: search_link::everything_running(),
             everything_version: search_link::everything_version(),
+            everything_db_bytes: std::fs::metadata(
+                muelle_config::data_dir().join("everything").join("Everything.db"),
+            )
+            .map(|m| m.len())
+            .unwrap_or(0),
         }
     })
     .await

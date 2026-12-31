@@ -477,6 +477,7 @@ export interface SearchStatus {
   everything: boolean;
   /** The bundled Everything's version, when there is one. */
   everythingVersion: string | null;
+  everythingDbBytes: number;
 }
 export const loadSearchStatus = () => invoke<SearchStatus>("search_status");
 /** Releases the search shortcut while a new one is typed, then claims it again. */

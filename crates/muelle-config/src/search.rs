@@ -136,7 +136,7 @@ pub enum SearchStyle {
     Spotlight,
 }
 
-pub const SEARCH_WIDTH_RANGE: (u32, u32) = (520, 960);
+pub const SEARCH_WIDTH_RANGE: (u32, u32) = (520, 720);
 /// Distance from the top of the screen, in percent of its height.
 pub const SEARCH_POSITION_RANGE: (u32, u32) = (0, 40);
 pub const SEARCH_ROWS_RANGE: (u32, u32) = (4, 12);

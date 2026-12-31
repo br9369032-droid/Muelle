@@ -755,6 +755,7 @@ mod tests {
                 selected: 0,
                 caret_visible: true,
                 everything_off: false,
+                everything_indexing: false,
                 look,
                 launch: Some(&launch),
                 popup: None,

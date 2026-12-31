@@ -3,6 +3,7 @@ use super::Strings;
 pub const STRINGS: Strings = Strings {
     placeholder: "검색",
     everything_off: "Everything is off — no file results",
+    everything_indexing: "Everything is still indexing — file results soon",
     top_hit: "최상위 결과",
     applications: "앱",
     system_settings: "시스템 설정",

@@ -341,7 +341,7 @@ export function SearchSection({
               status
                 ? status.everything
                   ? status.everythingVersion
-                    ? `${t.searchEverythingConnected} · ${status.everythingVersion}`
+                    ? `${t.searchEverythingConnected} · ${status.everythingVersion} · ${status.everythingDbBytes > 1048576 ? t.searchEverythingReady : t.searchEverythingIndexing}`
                     : t.searchEverythingConnected
                   : t.searchEverythingNotRunning
                 : t.searchEverythingHint

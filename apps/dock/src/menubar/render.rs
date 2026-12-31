@@ -470,7 +470,7 @@ impl MenuBar {
             {
                 right -= label.width;
                 place(&layers, label, right, 0.0)?;
-                right -= (6.0 * size).round();
+                right -= (4.0 * size).round();
             }
             let left = right - item.width;
             place(&layers, item, left, 0.0)?;

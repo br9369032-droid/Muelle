@@ -361,6 +361,8 @@
   "searchEverything": "使用 Everything 全盘搜索",
   "searchEverythingHint": "文件和文件夹通过 Everything 按名称全盘搜索；Everything 未运行时搜不到文件。",
   "searchEverythingConnected": "已连接",
+  "searchEverythingReady": "索引就绪",
+  "searchEverythingIndexing": "索引中（首次扫描）",
   "searchEverythingNotRunning": "未运行，文件搜不到",
   "searchEverythingAutostart": "随 Muelle 自动启动 Everything",
   "searchEverythingAutostartHint": "随包的便携版以当前用户运行，对所有固定磁盘做文件夹索引：不装服务、不需要管理员、不弹 UAC；删掉 Muelle 文件夹即删干净。你自己已在运行的 Everything 不会被重复启动或关闭。",
