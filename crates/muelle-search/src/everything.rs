@@ -927,7 +927,7 @@ mod bundled_tests {
         assert!(ini.contains("etp_server_enabled=0\n"));
         assert!(ini.contains("auto_include_fixed_volumes=0\n"));
         // The user's folder survives, and both drive roots are indexed.
-        assert!(ini.contains("folders=\"D:\\portable\",\"C:\\",\"D:\\"\n"), "{ini}");
+        assert!(ini.contains("folders=\"D:\\portable\",\"C:\\\",\"D:\\\"\n"), "{ini}");
         assert!(ini.contains("folder_monitor_changes=1,1,1\n"));
         assert!(ini.contains("custom_key=keep\n"));
         // Merging again changes nothing.

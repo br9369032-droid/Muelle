@@ -1510,6 +1510,17 @@ impl App {
             let (x, y) = self.point(lparam);
             return self.grid_clicked(x, y);
         }
+        if self.launch.is_some() {
+            let (x, y) = self.point(lparam);
+            if let Some(slot) = self.launch.as_ref().map(|l| l.screen().at(x, y)).flatten()
+                && matches!(
+                    slot,
+                    crate::launchpad::Slot::GridView | crate::launchpad::Slot::ListView
+                )
+            {
+                return self.grid_clicked(x, y);
+            }
+        }
         let (x, y) = self.point(lparam);
         if let Some(action) = self.popup_clicked(x, y) {
             return action;

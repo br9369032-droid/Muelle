@@ -664,6 +664,10 @@ impl App {
             return Action::Redraw;
         }
         match slot {
+            // The switch sits inside the search panel's rectangle; it must
+            // win over the panel guard or List can never be clicked.
+            Some(Slot::GridView) => self.set_view(LaunchView::Grid),
+            Some(Slot::ListView) => self.set_view(LaunchView::List),
             _ if launch.searching && in_bar => Action::None,
             Some(Slot::Search) => {
                 launch.searching = true;
@@ -672,8 +676,6 @@ impl App {
                 self.caret_visible = true;
                 Action::Redraw
             }
-            Some(Slot::GridView) => self.set_view(LaunchView::Grid),
-            Some(Slot::ListView) => self.set_view(LaunchView::List),
             Some(Slot::More(group) | Slot::Card(group)) if !launch.editing => {
                 launch.look_into(group);
                 Action::Redraw
@@ -723,6 +725,11 @@ impl App {
             launch.page = 0;
             launch.selected = None;
             launch.hold = None;
+            launch.searching = false;
+        }
+        if !self.field.is_empty() {
+            self.field.clear();
+            self.edited();
         }
         Action::Redraw
     }

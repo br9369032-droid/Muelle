@@ -298,20 +298,22 @@ impl Painter<'_> {
 
     /// The empty search field.
     fn draw_pill(&self, view: &View, area: Area) {
-        self.fill(of(area), area.height / 2.0, self.palette.chip);
+        // Light translucent in both states (idle pill and the white
+        // results panel it becomes), dark text: never the dark chip.
+        self.fill(of(area), area.height / 2.0, color(255, 255, 255, 0.62));
         self.outline(of(area), area.height / 2.0);
         let (left, top, bottom) = (area.left, area.top, area.top + area.height);
         self.text(
             "\u{E721}",
             &self.formats.glyph,
             rect(left + 8.0, top, left + 40.0, bottom),
-            self.palette.muted,
+            color(70, 70, 70, 1.0),
         );
         self.text(
             view.strings.search_apps,
             &self.formats.name,
             rect(left + 48.0, top, left + area.width - 12.0, bottom),
-            self.palette.muted,
+            color(70, 70, 70, 1.0),
         );
         if view.caret_visible {
             self.fill(
@@ -445,15 +447,19 @@ impl Painter<'_> {
     /// One half of the grid/list switch beside the search field.
     fn draw_view_switch(&self, view: &View, launch: &Launch, area: Area, which: LaunchView) {
         let chosen = launch.view == which;
+        self.fill(
+            of(area),
+            area.height / 2.0,
+            color(255, 255, 255, if chosen { 0.92 } else { 0.38 }),
+        );
         if chosen {
-            self.fill(of(area), area.height / 2.0, self.palette.chip);
             self.outline(of(area), area.height / 2.0);
         }
         let label = match which {
             LaunchView::Grid => view.strings.grid_view,
             LaunchView::List => view.strings.list_view,
         };
-        let ink = if chosen { self.palette.text } else { self.palette.muted };
+        let ink = if chosen { color(20, 20, 20, 1.0) } else { color(60, 60, 60, 1.0) };
         self.text(label, &self.formats.label, of(area), ink);
     }
 
