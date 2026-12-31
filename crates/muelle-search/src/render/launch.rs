@@ -450,7 +450,7 @@ impl Painter<'_> {
         self.fill(
             of(area),
             area.height / 2.0,
-            color(0, 0, 0, if chosen { 0.10 } else { 0.0 }),
+            color(255, 255, 255, if chosen { 0.92 } else { 0.45 }),
         );
         if chosen {
             self.outline(of(area), area.height / 2.0);

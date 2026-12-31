@@ -193,11 +193,11 @@ pub fn screen(width: f32, height: f32, pinned: usize, apps: Apps, page: usize) -
     let heading = |top| area(left + 16.0, top, grid - 32.0, HEADER);
 
     let mut screen = Screen::default();
-    // Same box as Spotlight (680x52); the grid/list switch sits inside
-    // its right end, and is listed first so clicks there hit the switch,
-    // not the search field under it.
+    // Same box as Spotlight (680x52). The grid/list switch is its own
+    // control beside the box, never inside it, so clicking the field
+    // cannot cover or recolour it; listed first for click priority.
     let search_left = (width - SEARCH_WIDTH) / 2.0;
-    let switch = search_left + SEARCH_WIDTH - 128.0;
+    let switch = (search_left + SEARCH_WIDTH + 16.0).min(width - 140.0);
     screen.cells.push((Slot::GridView, area(switch, SEARCH_TOP + 6.0, 60.0, SEARCH_HEIGHT - 12.0)));
     screen.cells.push((Slot::ListView, area(switch + 62.0, SEARCH_TOP + 6.0, 60.0, SEARCH_HEIGHT - 12.0)));
     screen.cells.push((
