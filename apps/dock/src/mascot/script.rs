@@ -5,12 +5,6 @@ use super::art::{Emote, Face};
 /// Why the crab comes out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
-    /// An AI plan's limit reset: back to 0 %.
-    Fresh,
-    /// It passed 90 %.
-    Nervous,
-    /// It reached 100 %.
-    Exhausted,
     /// The charger was plugged in.
     Charging,
     /// The charger was unplugged: back on battery.
@@ -37,10 +31,7 @@ pub enum Act {
 
 impl Act {
     #[cfg(test)]
-    pub const ALL: [Self; 14] = [
-        Self::Fresh,
-        Self::Nervous,
-        Self::Exhausted,
+    pub const ALL: [Self; 11] = [
         Self::Charging,
         Self::Unplugged,
         Self::Sleepy,
@@ -83,33 +74,6 @@ impl Script {
         // Under the island the crab stands still, centred.
         let centre = (width - crab) / 2.0;
         match act {
-            Act::Fresh => Self {
-                seconds: 3.0,
-                path: vec![(0.0, centre)],
-                hops: vec![(0.35, 5.0), (0.85, 4.0), (1.55, 6.0)],
-                shake: None,
-                faces: vec![(0.0, Face::Happy), (1.5, Face::Love)],
-                walking: Vec::new(),
-                emote: Some((Emote::Heart, 1.5, 2.65)),
-            },
-            Act::Nervous => Self {
-                seconds: 2.8,
-                path: vec![(0.0, centre)],
-                hops: Vec::new(),
-                shake: Some((0.35, 2.2)),
-                faces: vec![(0.0, Face::Neutral), (0.35, Face::Sad)],
-                walking: Vec::new(),
-                emote: Some((Emote::Drop, 0.4, 2.4)),
-            },
-            Act::Exhausted => Self {
-                seconds: 3.6,
-                path: vec![(0.0, centre)],
-                hops: vec![(0.3, 2.0)],
-                shake: None,
-                faces: vec![(0.0, Face::Sad), (1.0, Face::Sleep)],
-                walking: Vec::new(),
-                emote: Some((Emote::Sleep, 1.1, 3.25)),
-            },
             // Scurries in from the left, stops halfway for a happy hop, and
             // runs off to the right.
             Act::Charging => {

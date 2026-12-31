@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use windows::{
     UI::{
         Color,
-        Composition::{CompositionSurfaceBrush, ContainerVisual, Desktop::DesktopWindowTarget},
+        Composition::{ContainerVisual, Desktop::DesktopWindowTarget},
     },
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
