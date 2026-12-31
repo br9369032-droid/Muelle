@@ -19,7 +19,7 @@ use windows::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocal
 
 /// Past this size the log becomes `muelle.old.log` and starts again, so
 /// it never holds more than twice this.
-const LIMIT: u64 = 256 * 1024;
+const LIMIT: u64 = 2 * 1024 * 1024;
 const LINE_LIMIT: usize = 4096;
 static WRITER: OnceLock<Option<SyncSender<Message>>> = OnceLock::new();
 
