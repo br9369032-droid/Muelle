@@ -381,6 +381,7 @@ const CMD_HIDE_FIXED: u32 = 19;
 const CMD_ADD_SEPARATOR: u32 = 10;
 const CMD_REMOVE_SEPARATOR: u32 = 21;
 const CMD_ADD_FOLDER: u32 = 22;
+const CMD_ADD_APP: u32 = 44;
 const CMD_PINNED_FOLDER_REMOVE: u32 = 23;
 const CMD_FOLDER_SORT_NAME: u32 = 24;
 const CMD_FOLDER_SORT_ADDED: u32 = 25;
@@ -541,6 +542,7 @@ pub(crate) enum Outside {
     },
     /// Asks the user to pick a folder to pin to the dock (issue #176).
     PickPinnedFolder,
+    PickApp,
     /// Windows' color dialog for a Dock item's tile (#195).
     PickIconColor {
         id: String,

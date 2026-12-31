@@ -74,6 +74,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "এখনই সাইন আউট করবেন?",
     system_ask_force_quit: "{app} জোর করে বন্ধ করবেন? অসংরক্ষিত পরিবর্তন হারিয়ে যাবে।",
     add_folder_to_dock: "ডকে ফোল্ডার যোগ করুন…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "ফাইল এক্সপ্লোরারে খুলুন",
     folder_sort_by: "সাজানোর ক্রম",
     folder_sort_name: "নাম",

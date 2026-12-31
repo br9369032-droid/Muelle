@@ -5,7 +5,7 @@ use std::{sync::atomic::Ordering, thread};
 use anyhow::Result;
 use muelle_config::{DockPosition, FolderSort, FolderView};
 use muelle_core::{layout::Rect, magnify::magnify};
-use muelle_shell::{end_task::PreparedEndTask, folder, jumplist, launcher, tracker};
+use muelle_shell::{end_task::PreparedEndTask, folder, jumplist, launcher, pins, tracker};
 use windows::Win32::Foundation::{HWND, POINT};
 
 use crate::{
@@ -16,7 +16,7 @@ use crate::{
 };
 
 use super::{
-    App, CMD_ADD_FOLDER, CMD_ADD_SEPARATOR, CMD_CLOSE_WINDOW, CMD_EMPTY_BIN, CMD_END_TASK,
+    App, CMD_ADD_APP, CMD_ADD_FOLDER, CMD_ADD_SEPARATOR, CMD_CLOSE_WINDOW, CMD_EMPTY_BIN, CMD_END_TASK,
     CMD_FOLDER_SORT_ADDED, CMD_FOLDER_SORT_KIND, CMD_FOLDER_SORT_MODIFIED, CMD_FOLDER_SORT_NAME,
     CMD_FOLDER_VIEW_FAN, CMD_FOLDER_VIEW_GRID, CMD_FOLDER_VIEW_LIST,
     CMD_HIDE_FIXED, CMD_ICON_COLOR, CMD_JUMP, CMD_OPEN, CMD_PINNED_FOLDER_REMOVE, CMD_QUIT_APP,
@@ -239,6 +239,32 @@ pub(super) fn run_outside(outside: Outside) {
                 app.after_menu()?;
                 if let Some(path) = chosen {
                     app.pin_folder(path)?;
+                }
+                Ok(())
+            });
+        }
+        Outside::PickApp => {
+            with_app("elegir aplicación para el dock", |app| {
+                app.menu_open = true;
+                app.render()
+            });
+            let chosen = folder::pick_file(main_window().0 as isize, None, "应用和快捷方式", "所有文件");
+            with_app("selector de aplicación cerrado", |app| {
+                app.after_menu()?;
+                if let Some(path) = chosen {
+                    let id = if path.to_lowercase().ends_with("\\explorer.exe") {
+                        explorer_id()
+                    } else if tracker::is_shortcut(&path) {
+                        pins::keep_shortcut(std::path::Path::new(&path))
+                            .or_else(|| pins::dropped_shortcut_id(std::path::Path::new(&path)))
+                            .unwrap_or(path)
+                    } else {
+                        path
+                    };
+                    app.icons.invalidate(&id);
+                    app.roster.pin(&id);
+                    save_settings(&app.roster, &app.config);
+                    app.refresh()?;
                 }
                 Ok(())
             });
@@ -502,6 +528,7 @@ impl App {
                     MenuItem::action(CMD_WINDOWS_SETTINGS, text().windows_settings),
                     MenuItem::Separator,
                     MenuItem::action(CMD_ADD_SEPARATOR, text().add_separator_to_dock),
+                    MenuItem::action(CMD_ADD_APP, text().add_app_to_dock),
                     MenuItem::action(CMD_ADD_FOLDER, text().add_folder_to_dock),
                     MenuItem::action(CMD_SETTINGS, text().settings),
                     MenuItem::Separator,
@@ -787,6 +814,7 @@ impl App {
                 CMD_TASK_MANAGER => Ok(Some(Outside::Open("taskmgr.exe".into()))),
                 CMD_WINDOWS_SETTINGS => Ok(Some(Outside::Open("ms-settings:".into()))),
                 CMD_ADD_FOLDER => Ok(Some(Outside::PickPinnedFolder)),
+                CMD_ADD_APP => Ok(Some(Outside::PickApp)),
                 CMD_ADD_SEPARATOR => {
                     if self.roster.add_separator_at_end().is_some() {
                         save_settings(&self.roster, &self.config);

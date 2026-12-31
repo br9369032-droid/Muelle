@@ -98,6 +98,7 @@ pub struct Strings {
     pub system_ask_force_quit: &'static str,
     /// Pinned dock folder stacks (issue #176).
     pub add_folder_to_dock: &'static str,
+    pub add_app_to_dock: &'static str,
     pub open_in_explorer: &'static str,
     pub folder_sort_by: &'static str,
     pub folder_sort_name: &'static str,

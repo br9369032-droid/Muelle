@@ -74,6 +74,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "Đăng xuất ngay bây giờ?",
     system_ask_force_quit: "Buộc thoát {app}? Các thay đổi chưa lưu sẽ bị mất.",
     add_folder_to_dock: "Thêm &thư mục vào Dock…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "Mở trong File Explorer",
     folder_sort_by: "Sắp xếp theo",
     folder_sort_name: "Tên",

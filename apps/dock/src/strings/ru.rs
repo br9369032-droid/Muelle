@@ -78,6 +78,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "Выйти из системы сейчас?",
     system_ask_force_quit: "Принудительно закрыть {app}? Несохранённые изменения будут потеряны.",
     add_folder_to_dock: "Добавить папку в Dock…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "Открыть в Проводнике",
     folder_sort_by: "Сортировать по",
     folder_sort_name: "Имени",

@@ -78,6 +78,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "Se déconnecter maintenant ?",
     system_ask_force_quit: "Forcer {app} à quitter ? Les modifications non enregistrées seront perdues.",
     add_folder_to_dock: "Ajouter un &dossier au Dock…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "Ouvrir dans l’Explorateur",
     folder_sort_by: "Trier par",
     folder_sort_name: "Nom",

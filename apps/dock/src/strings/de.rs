@@ -65,6 +65,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "Jetzt abmelden?",
     system_ask_force_quit: "{app} sofort beenden? Nicht gespeicherte Änderungen gehen verloren.",
     add_folder_to_dock: "&Ordner zum Dock hinzufügen…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "Im Datei-Explorer öffnen",
     folder_sort_by: "Sortieren nach",
     folder_sort_name: "Name",

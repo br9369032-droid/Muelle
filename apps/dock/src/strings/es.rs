@@ -70,6 +70,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "¿Cerrar sesión ahora?",
     system_ask_force_quit: "¿Forzar la salida de {app}? Se perderán los cambios sin guardar.",
     add_folder_to_dock: "Añadir &carpeta al Dock…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "Abrir en el Explorador",
     folder_sort_by: "Ordenar por",
     folder_sort_name: "Nombre",

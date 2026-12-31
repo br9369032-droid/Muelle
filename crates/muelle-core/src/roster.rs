@@ -281,7 +281,7 @@ impl Roster {
     /// still takes one: the user asked for the line.
     pub fn add_separator_at_end(&mut self) -> Option<String> {
         // The visible end, past the running apps, not the pinned end.
-        let promote: Vec<String> = self.extra.drain(..).collect();
+        let promote: Vec<String> = std::mem::take(&mut self.extra);
         self.pinned.extend(promote);
         if self.pinned.last().is_some_and(|id| is_separator_id(id)) {
             return None;

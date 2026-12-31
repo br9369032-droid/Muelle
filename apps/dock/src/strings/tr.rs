@@ -74,6 +74,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "Oturum şimdi kapatılsın mı?",
     system_ask_force_quit: "{app} çıkmaya zorlansın mı? Kaydedilmemiş değişiklikler kaybolacak.",
     add_folder_to_dock: "Dock’a K&lasör Ekle…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "Dosya Gezgini’nde Aç",
     folder_sort_by: "Sıralama ölçütü",
     folder_sort_name: "Ad",

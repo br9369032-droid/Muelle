@@ -74,6 +74,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "تسجيل الخروج الآن؟",
     system_ask_force_quit: "فرض إنهاء {app}؟ ستفقد التغييرات غير المحفوظة.",
     add_folder_to_dock: "إضافة مجلد إلى الشريط…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "فتح في مستكشف الملفات",
     folder_sort_by: "فرز حسب",
     folder_sort_name: "الاسم",

@@ -74,6 +74,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "現在登出嗎？",
     system_ask_force_quit: "要強制退出 {app} 嗎？未儲存的更改將丟失。",
     add_folder_to_dock: "將資料夾新增到程式塢…",
+    add_app_to_dock: "新增應用…",
     open_in_explorer: "在檔案資源管理器中開啟",
     folder_sort_by: "排序方式",
     folder_sort_name: "名稱",

@@ -74,6 +74,7 @@ pub(super) const TEXT: Strings = Strings {
     system_ask_sign_out: "지금 로그아웃할까요?",
     system_ask_force_quit: "{app}을(를) 강제 종료할까요? 저장하지 않은 변경 내용은 사라집니다.",
     add_folder_to_dock: "Dock에 폴더 추가…",
+    add_app_to_dock: "Add App…",
     open_in_explorer: "파일 탐색기에서 열기",
     folder_sort_by: "정렬 기준",
     folder_sort_name: "이름",
