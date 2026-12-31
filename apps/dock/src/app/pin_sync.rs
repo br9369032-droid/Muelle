@@ -24,7 +24,7 @@ use windows::Win32::{
 
 use super::{
     App, Outside, PINS_READ, QueryGate,
-    preferences::{apply_explorer_pin, save_settings},
+    preferences::{apply_explorer_pin, explorer_id, save_settings},
 };
 
 static QUERY: QueryGate = QueryGate::new();
@@ -62,21 +62,17 @@ pub(super) fn watch_installs(hwnd: isize) -> Vec<muelle_shell::watch::RegistryWa
 
 /// Avoid starting the worker for an empty dock after an installer change.
 pub(super) fn has_apps_to_check(roster: &Roster) -> bool {
-    !roster.recent().is_empty() || !roster.pinned_apps().is_empty()
+    !roster.pinned_apps().is_empty()
 }
 
 /// Drops `missing` apps from the dock, as the Windows taskbar does (issue
-/// #25), pinned (in groups too) or recent. Returns whether any was there.
+/// #25), pinned ones, in groups too. Returns whether any was there.
 fn forget(roster: &mut Roster, missing: &[String]) -> bool {
     let mut changed = false;
     let pinned = roster.pinned_apps();
     for id in missing {
         if pinned.contains(id) {
             roster.unpin(id);
-            changed = true;
-        }
-        if roster.recent().contains(id) {
-            roster.forget_recent(id);
             changed = true;
         }
     }
@@ -122,9 +118,45 @@ impl App {
         id: &str,
         pinned: bool,
     ) -> Result<Option<Outside>> {
+        // Explorer is pinned by its setting, not by the list: the
+        // Launchpad's edit mode toggles that setting instead.
+        if id == explorer_id() {
+            if self.config.pin_explorer == pinned {
+                return Ok(None);
+            }
+            let patch = serde_json::Map::from_iter([(
+                "pinExplorer".to_owned(),
+                serde_json::Value::Bool(pinned),
+            )]);
+            let saved =
+                muelle_config::update_preferences(&muelle_config::default_path(), patch)?;
+            self.config.pin_explorer = saved.pin_explorer;
+            apply_explorer_pin(&mut self.roster, pinned);
+            save_settings(&self.roster, &self.config);
+            self.refresh()?;
+            return Ok(None);
+        }
         let pins = self.roster.pinned_apps();
         let id = pin_of(&pins, id).map_or(id, String::as_str).to_owned();
         self.set_pinned(id, pinned)
+    }
+
+    /// The Launchpad's edit mode dragged the pinned apps into `order`, the
+    /// same list the dock shows: take that order, separators and groups
+    /// standing where they are.
+    pub(super) fn reorder_pinned_from_launchpad(
+        &mut self,
+        order: &[String],
+    ) -> Result<Option<Outside>> {
+        let pins = self.roster.pinned_apps();
+        let order: Vec<String> = order
+            .iter()
+            .map(|id| pin_of(&pins, id).map_or(id, String::as_str).to_owned())
+            .collect();
+        self.roster.reorder_pinned_apps(&order);
+        save_settings(&self.roster, &self.config);
+        self.refresh()?;
+        Ok(None)
     }
 
     /// Pins or unpins the app `id`, from its menu or from Launchpad's.
@@ -158,8 +190,7 @@ impl App {
             return;
         }
         let window = self.input.0 as isize;
-        let mut apps = self.roster.pinned_apps();
-        apps.extend(self.roster.recent().iter().cloned());
+        let apps = self.roster.pinned_apps();
         let spawned = thread::Builder::new()
             .name("muelle-pins".into())
             .spawn(move || {
@@ -241,23 +272,20 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_refresh_checks_pins_even_without_recents() {
-        let mut roster = Roster::new(ids(&["a", "b"]), Vec::new());
+    fn uninstall_refresh_checks_pins() {
+        let mut roster = Roster::new(ids(&["a", "b"]));
         assert!(has_apps_to_check(&roster));
         assert!(forget(&mut roster, &ids(&["b"])));
         assert_eq!(roster.pinned_apps(), ids(&["a"]));
-        assert!(roster.recent().is_empty());
-        assert!(has_apps_to_check(&Roster::new(Vec::new(), ids(&["c"]))));
-        assert!(!has_apps_to_check(&Roster::new(Vec::new(), Vec::new())));
+        assert!(!has_apps_to_check(&Roster::new(Vec::new())));
     }
 
     #[test]
     fn uninstalled_apps_leave_the_dock_and_others_stay() {
-        let mut roster = Roster::new(ids(&["a", "b"]), ids(&["c", "d"]));
+        let mut roster = Roster::new(ids(&["a", "b"]));
         // "x" left the dock while the thread was reading.
-        assert!(forget(&mut roster, &ids(&["b", "c", "x"])));
+        assert!(forget(&mut roster, &ids(&["b", "x"])));
         assert_eq!(roster.pinned_apps(), ids(&["a"]));
-        assert_eq!(roster.recent(), ids(&["d"]));
         assert!(!forget(&mut roster, &ids(&["b", "x"])));
     }
 
@@ -269,7 +297,7 @@ mod tests {
             ..Config::default()
         };
         // "b" was unpinned from the dock alone, "own" pinned only there.
-        let mut roster = Roster::new(ids(&["a", "own"]), Vec::new());
+        let mut roster = Roster::new(ids(&["a", "own"]));
         assert!(!follow_taskbar(&mut config, &mut roster, ids(&["a", "b"])));
         assert_eq!(roster.pinned_apps(), ids(&["a", "own"]));
         assert!(follow_taskbar(&mut config, &mut roster, ids(&["b", "new"])));
@@ -283,7 +311,7 @@ mod tests {
             taskbar_pins: None,
             ..Config::default()
         };
-        let mut roster = Roster::new(ids(&["a"]), Vec::new());
+        let mut roster = Roster::new(ids(&["a"]));
         let store = "shell:AppsFolder\\Store_8wekyb3d8bbwe!App";
         assert!(follow_taskbar(&mut config, &mut roster, ids(&["b", store])));
         assert_eq!(roster.pinned_apps(), ids(&["a", store]));

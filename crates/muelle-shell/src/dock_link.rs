@@ -21,15 +21,31 @@ pub const PREVIEW_MASCOT: usize = 1;
 /// pins are the dock's own, so other processes ask for them.
 const PIN: usize = 0x4D50_0001;
 const UNPIN: usize = 0x4D50_0000;
+/// Reorder the pinned apps to the list it carries, one id per line: the
+/// Launchpad's edit mode shares the dock's pinned list.
+const REORDER: usize = 0x4D50_0002;
 /// The longest id taken, in UTF-16 units.
 const LONGEST_ID: usize = 4096;
+/// The longest reorder list taken, in UTF-16 units.
+const LONGEST_LIST: usize = 64 * 1024;
 
 /// Has the dock pin or unpin the app `id`. `false` if it did not hear.
 #[must_use]
 pub fn set_pinned(id: &str, pinned: bool) -> bool {
-    let text: Vec<u16> = id.encode_utf16().collect();
+    send(if pinned { PIN } else { UNPIN }, id)
+}
+
+/// Has the dock reorder its pinned apps to `order`, the Launchpad's edit
+/// mode having dragged them there. `false` if it did not hear.
+#[must_use]
+pub fn reorder_pinned(order: &[String]) -> bool {
+    send(REORDER, &order.join("\n"))
+}
+
+fn send(kind: usize, text: &str) -> bool {
+    let text: Vec<u16> = text.encode_utf16().collect();
     let data = COPYDATASTRUCT {
-        dwData: if pinned { PIN } else { UNPIN },
+        dwData: kind,
         cbData: (text.len() * 2) as u32,
         lpData: text.as_ptr().cast_mut().cast(),
     };
@@ -60,23 +76,46 @@ pub fn set_pinned(id: &str, pinned: bool) -> bool {
 /// `data` must be the `LPARAM` of a `WM_COPYDATA` being handled.
 #[must_use]
 pub unsafe fn pin_request(data: LPARAM) -> Option<(String, bool)> {
+    // SAFETY: Upheld by the caller.
+    let (kind, text) = unsafe { request_text(data, LONGEST_ID) }?;
+    let pinned = match kind {
+        PIN => true,
+        UNPIN => false,
+        _ => return None,
+    };
+    Some((text, pinned))
+}
+
+/// What a `WM_COPYDATA` from [`reorder_pinned`] asks for: the pinned apps
+/// in their new order. `None` for anything else.
+///
+/// # Safety
+/// `data` must be the `LPARAM` of a `WM_COPYDATA` being handled.
+#[must_use]
+pub unsafe fn reorder_request(data: LPARAM) -> Option<Vec<String>> {
+    // SAFETY: Upheld by the caller.
+    let (kind, text) = unsafe { request_text(data, LONGEST_LIST) }?;
+    (kind == REORDER).then(|| text.lines().map(str::to_string).collect())
+}
+
+/// The kind and text of a `WM_COPYDATA` from this module, at most `longest`
+/// UTF-16 units.
+///
+/// # Safety
+/// `data` must be the `LPARAM` of a `WM_COPYDATA` being handled.
+unsafe fn request_text(data: LPARAM, longest: usize) -> Option<(usize, String)> {
     // SAFETY: Upheld by the caller; the text is read within its stated size,
     // whatever its alignment.
     unsafe {
         let data = (data.0 as *const COPYDATASTRUCT).as_ref()?;
-        let pinned = match data.dwData {
-            PIN => true,
-            UNPIN => false,
-            _ => return None,
-        };
         let length = data.cbData as usize / 2;
-        if data.lpData.is_null() || length == 0 || length > LONGEST_ID {
+        if data.lpData.is_null() || length == 0 || length > longest {
             return None;
         }
         let text: Vec<u16> = (0..length)
             .map(|i| data.lpData.cast::<u16>().add(i).read_unaligned())
             .collect();
-        Some((String::from_utf16(&text).ok()?, pinned))
+        Some((data.dwData, String::from_utf16(&text).ok()?))
     }
 }
 
@@ -146,6 +185,7 @@ mod tests {
         assert_eq!(ask(PIN, text.len() * 2), Some((id.clone(), true)));
         assert_eq!(ask(UNPIN, text.len() * 2), Some((id, false)));
         assert_eq!(ask(7, text.len() * 2), None);
+        assert_eq!(ask(REORDER, text.len() * 2), None);
         assert_eq!(ask(PIN, 0), None);
         assert_eq!(ask(PIN, 2 * LONGEST_ID + 2), None);
     }

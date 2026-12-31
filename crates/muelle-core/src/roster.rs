@@ -1,12 +1,10 @@
-//! Which apps appear in the dock and in what order:
-//! 1. pinned apps, some of them gathered in groups;
-//! 2. unpinned open apps, initially in opening order;
-//! 3. recently closed unpinned apps, as in macOS.
+//! Which apps appear in the dock and in what order: pinned apps, some of
+//! them gathered in groups, then unpinned open apps in opening order. A
+//! closed unpinned app leaves the dock; there is no recent section.
 //!
 //! The pinned list can also hold separators the user placed among the
-//! pinned apps (issue #152), like macOS's spacer tiles.
-
-pub const MAX_RECENT: usize = 3;
+//! pinned apps (issue #152), like macOS's spacer tiles. They are the only
+//! dividers the dock shows: nothing adds one on its own.
 
 /// Ids of groups start with this, so they never collide with an app's.
 pub const GROUP_PREFIX: &str = "muelle:group:";
@@ -18,7 +16,7 @@ pub fn is_group_id(id: &str) -> bool {
 
 /// Ids of separators start with this. A separator stands in the pinned
 /// list like an app, so it is reordered and removed like one, but it is no
-/// app: it is never running, never in a group and never recent.
+/// app: it is never running and never in a group.
 pub const SEPARATOR_PREFIX: &str = "muelle:separator:";
 
 #[must_use]
@@ -46,20 +44,15 @@ pub struct Roster {
     groups: Vec<Group>,
     extra: Vec<String>,
     running: Vec<String>,
-    recent: Vec<String>,
 }
 
 impl Roster {
     #[must_use]
-    pub fn new(pinned: Vec<String>, recent: Vec<String>) -> Self {
-        let mut roster = Self {
+    pub fn new(pinned: Vec<String>) -> Self {
+        Self {
             pinned,
             ..Self::default()
-        };
-        for id in recent.into_iter().rev() {
-            roster.remember(id);
         }
-        roster
     }
 
     /// Adds the groups saved with the pinned list, mending what a
@@ -100,57 +93,27 @@ impl Roster {
             keep
         });
         self.tidy_groups();
-        // Recovery can move members back to the top level. They remain
-        // pinned even though their old group no longer exists.
-        let pinned = self.pinned_apps();
-        self.recent.retain(|id| !pinned.contains(id));
         self
     }
 
-    /// Updates open apps and returns `true` if the dock's displayed items change.
+    /// Updates open apps and returns `true` if the dock's displayed items
+    /// change. An unpinned app that closed is simply gone.
     pub fn sync<'a>(&mut self, running: impl IntoIterator<Item = &'a str>) -> bool {
-        self.sync_with_recent(running, |_| true)
-    }
-
-    /// Like [`Self::sync`], but moves a closed unpinned app into `recent` only
-    /// when `remember_recent(id)` returns `true` so transient installers or
-    /// updaters never evict real apps from the recent slots (issue #203).
-    pub fn sync_with_recent<'a>(
-        &mut self,
-        running: impl IntoIterator<Item = &'a str>,
-        mut remember_recent: impl FnMut(&str) -> bool,
-    ) -> bool {
-        let before = (self.apps(), self.recent.clone());
-
+        let before = self.apps();
         let mut now: Vec<String> = Vec::new();
         for id in running {
             if !now.iter().any(|seen| seen == id) {
                 now.push(id.to_owned());
             }
         }
-        let closed: Vec<String> = self
-            .extra
-            .iter()
-            .filter(|id| !now.contains(id))
-            .cloned()
-            .collect();
         self.extra.retain(|id| now.contains(id));
         for id in &now {
-            // Apps in a group are pinned: they stay in their group.
             if !self.is_pinned(id) && !self.extra.contains(id) {
                 self.extra.push(id.clone());
             }
         }
-        // Reopened apps are no longer recent; closed apps become recent.
-        self.recent.retain(|id| !now.contains(id));
-        for id in closed {
-            if remember_recent(&id) {
-                self.remember(id);
-            }
-        }
         self.running = now;
-
-        (self.apps(), self.recent.clone()) != before
+        self.apps() != before
     }
 
     #[must_use]
@@ -180,7 +143,6 @@ impl Roster {
             }
         }
         self.extra.retain(|id| id != old && id != new);
-        self.recent.retain(|id| id != old && id != new);
         true
     }
 
@@ -215,7 +177,6 @@ impl Roster {
             return;
         }
         self.extra.retain(|extra| extra != id);
-        self.recent.retain(|recent| recent != id);
         self.pinned.push(id.to_owned());
     }
 
@@ -228,7 +189,6 @@ impl Roster {
         }
         self.pinned.retain(|pinned| pinned != id);
         self.extra.retain(|extra| extra != id);
-        self.recent.retain(|recent| recent != id);
         self.leave_group(id);
         let at = before
             .and_then(|before| self.pinned.iter().position(|pinned| pinned == before))
@@ -305,6 +265,58 @@ impl Roster {
         self.separator_place_after(id).is_some()
     }
 
+    /// Adds a separator at the end of the pinned list, before whatever
+    /// follows it in the dock (running apps, folders, the trash). `None`,
+    /// changing nothing, if one already stands there. An empty pinned list
+    /// still takes one: the user asked for the line.
+    pub fn add_separator_at_end(&mut self) -> Option<String> {
+        if self.pinned.last().is_some_and(|id| is_separator_id(id)) {
+            return None;
+        }
+        let separator = (1u32..)
+            .map(|number| format!("{SEPARATOR_PREFIX}{number}"))
+            .find(|separator| !self.pinned.contains(separator))?;
+        self.pinned.push(separator.clone());
+        Some(separator)
+    }
+
+    /// Reorders the pinned apps to `order` (the Launchpad's edit mode,
+    /// which shares this list). Separators keep their places, a group
+    /// moves as one by its first app in `order` and its own apps follow
+    /// `order` inside it. Apps `order` does not name keep their relative
+    /// order after those it does; names that are not pinned are ignored.
+    pub fn reorder_pinned_apps(&mut self, order: &[String]) {
+        let place = |id: &str| order.iter().position(|wanted| wanted == id);
+        for group in &mut self.groups {
+            group.apps.sort_by_key(|app| place(app).unwrap_or(usize::MAX));
+        }
+        let groups = &self.groups;
+        let rank = |id: &str| match groups.iter().find(|group| group.id == id) {
+            Some(group) => group
+                .apps
+                .iter()
+                .filter_map(|app| place(app))
+                .min()
+                .unwrap_or(usize::MAX),
+            None => place(id).unwrap_or(usize::MAX),
+        };
+        let mut slots: Vec<String> = self
+            .pinned
+            .iter()
+            .filter(|id| !is_separator_id(id))
+            .cloned()
+            .collect();
+        slots.sort_by_key(|id| rank(id));
+        let mut slots = slots.into_iter();
+        for id in &mut self.pinned {
+            if !is_separator_id(id)
+                && let Some(next) = slots.next()
+            {
+                *id = next;
+            }
+        }
+    }
+
     fn separator_place_after(&self, id: &str) -> Option<usize> {
         if is_separator_id(id) {
             return None;
@@ -346,7 +358,6 @@ impl Roster {
         }
         self.pinned.retain(|pinned| pinned != app);
         self.extra.retain(|extra| extra != app);
-        self.recent.retain(|recent| recent != app);
         self.leave_group(app);
         let id = if self.is_group(target) {
             target.to_owned()
@@ -423,21 +434,6 @@ impl Roster {
         apps
     }
 
-    /// Recent apps in display order, newest first.
-    #[must_use]
-    pub fn recent(&self) -> &[String] {
-        &self.recent
-    }
-
-    /// Takes `id` out of the recent apps (the user dismissed it, or it was
-    /// uninstalled). Opening and closing it again makes it recent again.
-    /// Returns whether it was there.
-    pub fn forget_recent(&mut self, id: &str) -> bool {
-        let before = self.recent.len();
-        self.recent.retain(|recent| recent != id);
-        self.recent.len() != before
-    }
-
     /// Pinned items and open apps in display order, with pinned items first.
     /// A group is running when any of its apps is. Separators are listed in
     /// their place; they never run.
@@ -498,14 +494,6 @@ impl Roster {
             .unwrap_or_default()
     }
 
-    fn remember(&mut self, id: String) {
-        if self.is_pinned(&id) {
-            return;
-        }
-        self.recent.retain(|recent| *recent != id);
-        self.recent.insert(0, id);
-        self.recent.truncate(MAX_RECENT);
-    }
 }
 
 #[cfg(test)]
@@ -514,7 +502,7 @@ mod tests {
 
     #[test]
     fn profile_refinement_preserves_pin_order_and_group_members() {
-        let mut roster = Roster::new(vec!["first".into(), "chrome".into(), "last".into()], vec![]);
+        let mut roster = Roster::new(vec!["first".into(), "chrome".into(), "last".into()]);
         roster.sync(["profile", "other-profile"]);
         assert!(roster.refine_pin("chrome", "profile"));
         assert_eq!(roster.pinned(), ["first", "profile", "last"]);
@@ -528,7 +516,7 @@ mod tests {
         );
 
         let group = "muelle:group:browser";
-        let mut grouped = Roster::new(vec![group.into()], vec![]).with_groups(vec![Group {
+        let mut grouped = Roster::new(vec![group.into()]).with_groups(vec![Group {
             id: group.into(),
             apps: vec!["chrome".into(), "editor".into()],
         }]);
@@ -541,7 +529,7 @@ mod tests {
     }
 
     fn roster() -> Roster {
-        Roster::new(vec!["explorer".into(), "browser".into()], Vec::new())
+        Roster::new(vec!["explorer".into(), "browser".into()])
     }
 
     #[test]
@@ -582,7 +570,7 @@ mod tests {
         assert_eq!(roster.pinned(), ["explorer", separator.as_str(), "browser"]);
         assert_eq!(roster.group_with(&separator, "browser"), None);
         assert_eq!(roster.group_with("browser", &separator), None);
-        let restored = Roster::new(vec!["muelle:group:1".into(), separator.clone()], Vec::new())
+        let restored = Roster::new(vec!["muelle:group:1".into(), separator.clone()])
             .with_groups(vec![Group {
                 id: "muelle:group:1".into(),
                 apps: vec![separator.clone(), "a".into()],
@@ -601,7 +589,6 @@ mod tests {
                 "muelle:separator:2".into(),
                 "c".into(),
             ],
-            Vec::new(),
         );
         // A drag passing by keeps both until it is released.
         roster.pin_before("b", None);
@@ -610,7 +597,7 @@ mod tests {
         roster.unpin("b");
         assert_eq!(roster.pinned(), ["a", "muelle:separator:1", "c"]);
         // A separator added after a grouped app goes after its group.
-        let mut grouped = Roster::new(vec!["a".into(), "c".into()], Vec::new());
+        let mut grouped = Roster::new(vec!["a".into(), "c".into()]);
         let group = grouped.group_with("c", "a").unwrap_or_default();
         assert_eq!(
             grouped.add_separator_after("c").as_deref(),
@@ -653,7 +640,7 @@ mod tests {
 
     #[test]
     fn dragging_an_open_app_should_keep_its_new_order_after_window_sync() {
-        let mut roster = Roster::new(vec!["explorer".into()], Vec::new());
+        let mut roster = Roster::new(vec!["explorer".into()]);
         roster.sync(["editor", "browser", "terminal"]);
         assert!(roster.move_running_before("terminal", Some("editor")));
         roster.sync(["editor", "browser", "terminal"]);
@@ -690,81 +677,13 @@ mod tests {
         assert!(!roster.sync(["browser", "browser"]));
     }
 
-    #[test]
-    fn closing_an_unpinned_app_should_make_it_recent() {
-        let mut roster = roster();
-        roster.sync(["editor"]);
-        roster.sync([]);
-        assert_eq!(roster.recent(), ["editor"]);
-    }
 
-    #[test]
-    fn skipped_transient_app_closes_without_evicting_existing_recent_apps() {
-        let mut roster = roster();
-        for app in ["a", "b", "c"] {
-            roster.sync([app]);
-            roster.sync([]);
-        }
-        assert_eq!(roster.recent(), ["c", "b", "a"]);
-        roster.sync(["setup.exe"]);
-        assert!(roster.sync_with_recent([], |id| id != "setup.exe"));
-        assert_eq!(roster.recent(), ["c", "b", "a"]);
-    }
 
-    #[test]
-    fn closing_a_pinned_app_should_not_make_it_recent() {
-        let mut roster = roster();
-        roster.sync(["browser"]);
-        roster.sync([]);
-        assert!(roster.recent().is_empty());
-    }
 
-    #[test]
-    fn recent_should_keep_only_the_last_three_most_recent_first() {
-        let mut roster = roster();
-        for app in ["a", "b", "c", "d"] {
-            roster.sync([app]);
-            roster.sync([]);
-        }
-        assert_eq!(roster.recent(), ["d", "c", "b"]);
-    }
 
-    #[test]
-    fn reopening_a_recent_app_should_remove_it_from_recent() {
-        let mut roster = roster();
-        roster.sync(["editor"]);
-        roster.sync([]);
-        roster.sync(["editor"]);
-        assert!(roster.recent().is_empty());
-    }
 
-    #[test]
-    fn forgetting_a_recent_app_removes_only_it_until_it_closes_again() {
-        let mut roster = roster();
-        for app in ["a", "b"] {
-            roster.sync([app]);
-            roster.sync([]);
-        }
-        assert!(roster.forget_recent("a"));
-        assert!(!roster.forget_recent("a"));
-        assert_eq!(roster.recent(), ["b"]);
-        roster.sync(["a"]);
-        roster.sync([]);
-        assert_eq!(roster.recent(), ["a", "b"]);
-    }
 
-    #[test]
-    fn sync_should_report_change_when_recent_changes() {
-        let mut roster = roster();
-        roster.sync(["editor"]);
-        assert!(roster.sync([]));
-    }
 
-    #[test]
-    fn new_should_drop_recent_apps_that_are_pinned() {
-        let roster = Roster::new(vec!["browser".into()], vec!["browser".into(), "x".into()]);
-        assert_eq!(roster.recent(), ["x"]);
-    }
 
     #[test]
     fn pin_should_keep_a_running_app_in_the_same_place_on_screen() {
@@ -774,14 +693,6 @@ mod tests {
         assert_eq!(ids(&roster), ["explorer", "browser", "editor"]);
     }
 
-    #[test]
-    fn pin_should_remove_the_app_from_recent() {
-        let mut roster = roster();
-        roster.sync(["editor"]);
-        roster.sync([]);
-        roster.pin("editor");
-        assert!(roster.recent().is_empty());
-    }
 
     #[test]
     fn unpin_should_keep_a_running_app_as_first_unpinned() {
@@ -800,14 +711,14 @@ mod tests {
 
     #[test]
     fn pin_before_should_move_a_pinned_app_left() {
-        let mut roster = Roster::new(vec!["a".into(), "b".into(), "c".into()], Vec::new());
+        let mut roster = Roster::new(vec!["a".into(), "b".into(), "c".into()]);
         roster.pin_before("c", Some("b"));
         assert_eq!(roster.pinned(), ["a", "c", "b"]);
     }
 
     #[test]
     fn pin_before_should_move_a_pinned_app_to_the_end() {
-        let mut roster = Roster::new(vec!["a".into(), "b".into(), "c".into()], Vec::new());
+        let mut roster = Roster::new(vec!["a".into(), "b".into(), "c".into()]);
         roster.pin_before("a", None);
         assert_eq!(roster.pinned(), ["b", "c", "a"]);
     }
@@ -827,18 +738,10 @@ mod tests {
         assert_eq!(roster.pinned(), ["explorer", "browser"]);
     }
 
-    #[test]
-    fn unpinned_running_app_should_become_recent_when_it_closes() {
-        let mut roster = roster();
-        roster.sync(["browser"]);
-        roster.unpin("browser");
-        roster.sync([]);
-        assert_eq!(roster.recent(), ["browser"]);
-    }
 
     /// `a`, `b`, `c` pinned, then `c` dropped on `a`.
     fn grouped() -> (Roster, String) {
-        let mut roster = Roster::new(vec!["a".into(), "b".into(), "c".into()], Vec::new());
+        let mut roster = Roster::new(vec!["a".into(), "b".into(), "c".into()]);
         let group = roster.group_with("c", "a").unwrap_or_default();
         (roster, group)
     }
@@ -893,7 +796,6 @@ mod tests {
         assert_eq!(ids(&roster), [group.as_str(), "b"]);
         assert!(roster.apps()[0].running);
         roster.sync([]);
-        assert!(roster.recent().is_empty());
         assert!(!roster.apps()[0].running);
     }
 
@@ -964,8 +866,8 @@ mod tests {
             "muelle:group:9".to_owned(),
             "muelle:group:2".to_owned(),
         ];
-        let roster = Roster::new(pinned, vec!["x".into()]).with_groups(vec![
-            // `a` is pinned already; `x` was recent.
+        let roster = Roster::new(pinned).with_groups(vec![
+            // `a` is pinned already.
             Group {
                 id: "muelle:group:1".into(),
                 apps: vec!["a".into(), "x".into(), "y".into(), "y".into()],
@@ -983,31 +885,46 @@ mod tests {
         ]);
         assert_eq!(roster.pinned(), ["a", "muelle:group:1", "w", "z"]);
         assert_eq!(members(&roster, "muelle:group:1"), ["x", "y"]);
-        assert!(roster.recent().is_empty());
     }
 
     #[test]
-    fn loading_a_collapsed_group_must_not_also_show_its_app_in_recent() {
-        let roster = Roster::new(
-            vec!["muelle:group:1".into()],
-            vec!["a".into(), "other".into()],
-        )
-        .with_groups(vec![Group {
+    fn loading_a_collapsed_group_gives_its_app_back() {
+        let roster = Roster::new(vec!["muelle:group:1".into()]).with_groups(vec![Group {
             id: "muelle:group:1".into(),
             apps: vec!["a".into()],
         }]);
         assert_eq!(roster.pinned(), ["a"]);
-        assert_eq!(roster.recent(), ["other"]);
     }
 
     #[test]
-    fn recovering_an_orphaned_group_must_not_duplicate_its_apps_in_recent() {
-        let roster =
-            Roster::new(Vec::new(), vec!["a".into(), "b".into()]).with_groups(vec![Group {
-                id: "muelle:group:1".into(),
-                apps: vec!["a".into(), "b".into()],
-            }]);
-        assert_eq!(roster.pinned(), ["a", "b"]);
-        assert!(roster.recent().is_empty());
+    fn a_separator_can_stand_at_the_end_of_the_pinned_list() {
+        let mut roster = roster();
+        let separator = roster.add_separator_at_end();
+        assert_eq!(separator.as_deref(), Some("muelle:separator:1"));
+        assert_eq!(roster.pinned(), ["explorer", "browser", "muelle:separator:1"]);
+        assert_eq!(roster.add_separator_at_end(), None);
+        let mut empty = Roster::new(Vec::new());
+        assert!(empty.add_separator_at_end().is_some());
+        assert_eq!(empty.pinned().len(), 1);
+    }
+
+    #[test]
+    fn reordering_pinned_apps_keeps_separators_and_groups_standing() {
+        let mut roster = Roster::new(vec![
+            "a".into(),
+            "muelle:separator:1".into(),
+            "muelle:group:1".into(),
+            "b".into(),
+        ])
+        .with_groups(vec![Group {
+            id: "muelle:group:1".into(),
+            apps: vec!["c".into(), "d".into()],
+        }]);
+        roster.reorder_pinned_apps(&["b".into(), "d".into(), "c".into(), "a".into()]);
+        assert_eq!(roster.pinned(), ["b", "muelle:separator:1", "muelle:group:1", "a"]);
+        assert_eq!(members(&roster, "muelle:group:1"), ["d", "c"]);
+        assert_eq!(roster.pinned_apps(), ["b", "d", "c", "a"]);
+        roster.reorder_pinned_apps(&["missing".into(), "a".into()]);
+        assert_eq!(roster.pinned_apps(), ["a", "d", "c", "b"]);
     }
 }

@@ -65,6 +65,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "&Fermer",
     ungroup: "&Dégrouper",
     add_separator: "Ajouter un sé&parateur après",
+    add_separator_to_dock: "Ajouter un sé&parateur",
     settings: "&Réglages de Muelle…",
     run_as_admin: "Exécuter en tant qu'&administrateur",
     task_manager: "&Gestionnaire des tâches",

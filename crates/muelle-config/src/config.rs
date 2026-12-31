@@ -52,7 +52,6 @@ pub struct Config {
     pub pinned: Vec<String>,
     /// Pinned apps gathered in one dock icon each.
     pub groups: Vec<DockGroup>,
-    pub recent: Vec<String>,
     /// The apps pinned to the Windows taskbar when the dock last looked, to
     /// bring pins and unpins made there (even while Muelle was closed) to the
     /// dock. `None` until it first looks.
@@ -271,11 +270,6 @@ pub struct Config {
     pub menu_bar_tray_order: Vec<String>,
     /// The dot under apps that have windows open.
     pub show_indicators: bool,
-    /// The section of recently used apps that are not pinned.
-    pub show_recents: bool,
-    /// A divider between the pinned apps and the running apps that are not
-    /// pinned. On by default.
-    pub separate_pinned: bool,
     /// Icons bounce while the app they open is starting.
     pub bounce_on_open: bool,
     /// The soft highlight that sweeps across the Dock's glass. On by default.
@@ -319,7 +313,9 @@ pub struct Config {
     pub pinned_folders: Vec<PinnedFolder>,
     /// The search window, opened by its shortcut or the menu bar's button.
     pub search: SearchConfig,
-    // Retired switches, whose saved values are ignored: the attention
+    // Retired fields, whose saved values are ignored (unknown keys are
+    // skipped on load): `recent`, `showRecents` and `separatePinned` went
+    // with the recent section and the automatic dividers; the attention
     // indicator follows Windows' own "Show badges on taskbar apps"; icons
     // always bounce for attention; window previews always have a close
     // button.
@@ -599,7 +595,6 @@ impl Default for Config {
             version: CURRENT_VERSION,
             pinned: Vec::new(),
             groups: Vec::new(),
-            recent: Vec::new(),
             taskbar_pins: None,
             auto_hide: false,
             smart_hide: true,
@@ -682,8 +677,6 @@ impl Default for Config {
             dock_widget_order: DockWidget::ALL.to_vec(),
             menu_bar_tray_order: Vec::new(),
             show_indicators: true,
-            show_recents: true,
-            separate_pinned: true,
             bounce_on_open: true,
             dock_shimmer: true,
             holiday_theme: false,

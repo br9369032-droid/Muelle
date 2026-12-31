@@ -356,9 +356,6 @@ impl App {
         for id in &groups {
             self.assets.remove(id);
         }
-        if self.prune_duplicate_recent(std::time::Instant::now()) {
-            super::preferences::save_settings(&self.roster, &self.config);
-        }
         // Mirror scenes also retained the previous placeholder/brush. Their
         // entries can stay identical while an icon finishes loading.
         for mirror in &mut self.dock_mirrors {

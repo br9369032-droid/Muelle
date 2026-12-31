@@ -19,7 +19,7 @@ use crate::{
 use super::{
     App, CMD_ADD_FOLDER, CMD_ADD_SEPARATOR, CMD_CLOSE_WINDOW, CMD_EMPTY_BIN, CMD_END_TASK,
     CMD_FOLDER_SORT_ADDED, CMD_FOLDER_SORT_KIND, CMD_FOLDER_SORT_MODIFIED, CMD_FOLDER_SORT_NAME,
-    CMD_FOLDER_VIEW_FAN, CMD_FOLDER_VIEW_GRID, CMD_FOLDER_VIEW_LIST, CMD_FORGET_RECENT,
+    CMD_FOLDER_VIEW_FAN, CMD_FOLDER_VIEW_GRID, CMD_FOLDER_VIEW_LIST,
     CMD_HIDE_FIXED, CMD_ICON_COLOR, CMD_JUMP, CMD_OPEN, CMD_PINNED_FOLDER_REMOVE, CMD_QUIT_APP,
     CMD_QUIT_DOCK, CMD_REMOVE_SEPARATOR, CMD_REVEAL, CMD_RUN_AS_ADMIN, CMD_SETTINGS,
     CMD_START_APPS, CMD_START_COMPUTER_MANAGEMENT, CMD_START_DESKTOP, CMD_START_DEVICE_MANAGER,
@@ -551,6 +551,7 @@ impl App {
                     MenuItem::action(CMD_TASK_MANAGER, text().task_manager),
                     MenuItem::action(CMD_WINDOWS_SETTINGS, text().windows_settings),
                     MenuItem::Separator,
+                    MenuItem::action(CMD_ADD_SEPARATOR, text().add_separator_to_dock),
                     MenuItem::action(CMD_ADD_FOLDER, text().add_folder_to_dock),
                     MenuItem::action(CMD_SETTINGS, text().settings),
                     MenuItem::Separator,
@@ -682,10 +683,6 @@ impl App {
                 if self.roster.can_add_separator_after(id) {
                     items.push(MenuItem::action(CMD_ADD_SEPARATOR, t.add_separator));
                 }
-                // A recent app can be dismissed while recent apps stay on.
-                if windows.is_empty() && self.roster.recent().iter().any(|recent| recent == id) {
-                    items.push(MenuItem::action(CMD_FORGET_RECENT, t.remove_from_dock));
-                }
                 if is_file {
                     items.push(MenuItem::action(CMD_RUN_AS_ADMIN, t.run_as_admin));
                     items.push(MenuItem::action(CMD_REVEAL, t.show_in_explorer));
@@ -798,6 +795,9 @@ impl App {
             }
             Role::Trash => {
                 items.push(MenuItem::action(CMD_OPEN, t.open));
+                // No line stands before the trash on its own; the user can
+                // put one there, at the end of the pinned list.
+                items.push(MenuItem::action(CMD_ADD_SEPARATOR, t.add_separator_to_dock));
                 items.push(MenuItem::Separator);
                 items.push(MenuItem::Action {
                     command: CMD_EMPTY_BIN,
@@ -873,6 +873,13 @@ impl App {
                 CMD_TASK_MANAGER => Ok(Some(Outside::Open("taskmgr.exe".into()))),
                 CMD_WINDOWS_SETTINGS => Ok(Some(Outside::Open("ms-settings:".into()))),
                 CMD_ADD_FOLDER => Ok(Some(Outside::PickPinnedFolder)),
+                CMD_ADD_SEPARATOR => {
+                    if self.roster.add_separator_at_end().is_some() {
+                        save_settings(&self.roster, &self.config);
+                        self.refresh()?;
+                    }
+                    Ok(None)
+                }
                 CMD_SETTINGS => Ok(Some(Outside::OpenSettings {
                     page: SettingsPage::Any,
                     point,
@@ -918,7 +925,12 @@ impl App {
                 None
             }
             CMD_ADD_SEPARATOR => {
-                if self.roster.add_separator_after(&id).is_some() {
+                let added = if role == Role::Trash {
+                    self.roster.add_separator_at_end()
+                } else {
+                    self.roster.add_separator_after(&id)
+                };
+                if added.is_some() {
                     save_settings(&self.roster, &self.config);
                     self.refresh()?;
                 }
@@ -928,13 +940,6 @@ impl App {
                 self.roster.unpin(&id);
                 save_settings(&self.roster, &self.config);
                 self.refresh()?;
-                None
-            }
-            CMD_FORGET_RECENT => {
-                if self.roster.forget_recent(&id) {
-                    save_settings(&self.roster, &self.config);
-                    self.refresh()?;
-                }
                 None
             }
             CMD_PINNED_FOLDER_REMOVE => {

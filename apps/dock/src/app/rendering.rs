@@ -164,13 +164,6 @@ pub(super) fn dock_origin(
     }
 }
 
-/// Where the divider after the pinned apps goes among `apps` app icons, if
-/// it shows: apps come pinned first, and it only sets apart running apps that
-/// are not pinned after them.
-fn pinned_divider_at(enabled: bool, pinned: usize, apps: usize) -> Option<usize> {
-    (enabled && pinned > 0 && apps > pinned).then_some(pinned)
-}
-
 /// The user's separator within `reach` of `cursor`, along the dock: its line
 /// is too thin to aim at, so the room around it counts. Icons come first
 /// (see `Magnified::icon_at`); this only fills the space between them.
@@ -251,17 +244,11 @@ impl App {
         }
     }
 
-    /// List of items: apps, recents, Downloads, and recycle bin, separated into
-    /// sections as in macOS. Optionally, pinned apps are also set apart from
-    /// running ones (`Config::separate_pinned`).
+    /// List of items: the pinned apps (with the user's own separators
+    /// standing among them), the running apps that are not pinned, then
+    /// minimized windows, pinned folders, Downloads and the recycle bin.
+    /// No divider is added on its own: the only lines are the user's.
     pub(super) fn current_entries(&self) -> Vec<Entry> {
-        let separator = || Entry {
-            kind: ItemKind::Separator,
-            id: None,
-            role: Role::Folder,
-            running: false,
-            members: Vec::new(),
-        };
         let icon = |id: &str, role: Role, running: bool| Entry {
             kind: ItemKind::Icon,
             id: Some(id.to_owned()),
@@ -269,7 +256,6 @@ impl App {
             running,
             members: Vec::new(),
         };
-
         let mut entries: Vec<Entry> = self
             .roster
             .apps()
@@ -279,38 +265,19 @@ impl App {
                     members: group.apps.clone(),
                     ..icon(&app.id, Role::Group, app.running)
                 },
-                // The user's own separator: drawn like the dock's dividers,
-                // but it has an id, so it can be dragged and removed.
                 None if is_separator_id(&app.id) => Entry {
+                    kind: ItemKind::Separator,
                     id: Some(app.id.clone()),
                     role: Role::Separator,
-                    ..separator()
+                    running: false,
+                    members: Vec::new(),
                 },
                 None => icon(&app.id, Role::App, app.running),
             })
             .collect();
-        if let Some(at) = pinned_divider_at(
-            self.config.separate_pinned,
-            self.roster.pinned().len(),
-            entries.len(),
-        ) {
-            entries.insert(at, separator());
-        }
         if self.config.show_start {
             entries.insert(0, icon(START_ID, Role::Start, false));
         }
-        if self.config.show_recents && !self.roster.recent().is_empty() {
-            entries.push(separator());
-            entries.extend(
-                self.roster
-                    .recent()
-                    .iter()
-                    .map(|id| icon(id, Role::App, false)),
-            );
-        }
-        entries.push(separator());
-        // Unless "show minimized windows" is on, minimized windows hide in
-        // their app's icon instead of getting a thumbnail here.
         if self.config.show_minimized {
             entries.extend(
                 self.minimized
@@ -328,20 +295,6 @@ impl App {
         }
         if self.config.show_trash {
             entries.push(icon(recycle_bin::PARSING_NAME, Role::Trash, false));
-        }
-        // Hiding fixed items can leave a section empty. Never leave loose dividers.
-        let mut previous_separator = true;
-        entries.retain(|entry| {
-            let separator = entry.kind == ItemKind::Separator;
-            let keep = !separator || !previous_separator;
-            previous_separator = separator;
-            keep
-        });
-        while entries
-            .last()
-            .is_some_and(|entry| entry.kind == ItemKind::Separator)
-        {
-            entries.pop();
         }
         entries
     }
@@ -1207,22 +1160,6 @@ mod placement_tests {
 }
 
 #[cfg(test)]
-mod pinned_divider_tests {
-    use super::pinned_divider_at;
-
-    #[test]
-    fn the_pinned_divider_only_sets_running_apps_apart_when_chosen() {
-        // Off by default, as macOS.
-        assert_eq!(pinned_divider_at(false, 2, 4), None);
-        // Between the pinned apps and the running ones.
-        assert_eq!(pinned_divider_at(true, 2, 4), Some(2));
-        // Nothing to set apart: only pinned apps, or none pinned.
-        assert_eq!(pinned_divider_at(true, 2, 2), None);
-        assert_eq!(pinned_divider_at(true, 0, 3), None);
-    }
-}
-
-#[cfg(test)]
 mod separator_tests {
     use muelle_core::layout::{ItemKind, Rect};
 
@@ -1258,7 +1195,7 @@ mod separator_tests {
             ),
         ];
         let rects = [line(100.0), line(200.0)];
-        // The dock's own dividers are not items.
+        // A separator without the user's id is not an item.
         assert_eq!(separator_at(&entries, &rects, 100.5, 12.0), None);
         // Within reach on either side of the line, not beyond.
         assert_eq!(separator_at(&entries, &rects, 189.0, 12.0), Some(1));

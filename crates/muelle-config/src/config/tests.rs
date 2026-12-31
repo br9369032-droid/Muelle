@@ -322,15 +322,11 @@ fn the_holiday_theme_is_off_until_turned_on() -> Result<(), serde_json::Error> {
 }
 
 #[test]
-fn the_pinned_apps_divider_is_on_by_default_and_preserves_saved_choices()
--> Result<(), serde_json::Error> {
-    assert!(Config::default().separate_pinned);
-    let older: Config = serde_json::from_str("{}")?;
-    assert!(older.separate_pinned);
-    let chosen: Config = serde_json::from_str(r#"{"separatePinned":true}"#)?;
-    assert!(chosen.separate_pinned);
-    let disabled: Config = serde_json::from_str(r#"{"separatePinned":false}"#)?;
-    assert!(!disabled.separate_pinned);
+fn retired_recent_and_divider_fields_are_ignored() -> Result<(), serde_json::Error> {
+    let older: Config = serde_json::from_str(
+        r#"{"pinned":["a","muelle:separator:1","b"],"recent":["c"],"showRecents":false,"separatePinned":false}"#,
+    )?;
+    assert_eq!(older.pinned, ["a", "muelle:separator:1", "b"]);
     Ok(())
 }
 

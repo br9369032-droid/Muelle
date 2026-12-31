@@ -245,7 +245,7 @@ pub(crate) fn settings_from(
         .collect())
 }
 
-/// Applies pasted settings. Pinned apps, groups, folders and recents stay:
+/// Applies pasted settings. Pinned apps, groups and folders stay:
 /// they are this computer's, and Settings never writes them. The current
 /// file is copied to `config.json.before-import` first.
 #[tauri::command]

@@ -529,8 +529,8 @@ export function App() {
       .catch(() => setProjectError(true));
   }, []);
 
-  // Two clicks: the first arms the button, the second resets. Pinned and
-  // recent apps stay; they belong to the user, not to the settings.
+  // Two clicks: the first arms the button, the second resets. Pinned apps
+  // stay; they belong to the user, not to the settings.
   const reset = useCallback(() => {
     if (!confirmingReset) {
       setConfirmingReset(true);
@@ -546,7 +546,6 @@ export function App() {
       .then(
         ({
           pinned: _pinned,
-          recent: _recent,
           shortcutsFolder: _folder,
           ...defaults
         }) =>
@@ -1497,28 +1496,6 @@ export function App() {
                     label={t.showIndicators}
                     checked={config.showIndicators}
                     onChange={(showIndicators) => update({ showIndicators })}
-                  />
-                </Row>
-                <Row
-                  icon={<SettingIcon name="recents" />}
-                  label={t.showRecents}
-                  hint={t.showRecentsHint}
-                >
-                  <Toggle
-                    label={t.showRecents}
-                    checked={config.showRecents}
-                    onChange={(showRecents) => update({ showRecents })}
-                  />
-                </Row>
-                <Row
-                  icon={<SettingIcon name="divider" />}
-                  label={t.separatePinned}
-                  hint={t.separatePinnedHint}
-                >
-                  <Toggle
-                    label={t.separatePinned}
-                    checked={config.separatePinned ?? true}
-                    onChange={(separatePinned) => update({ separatePinned })}
                   />
                 </Row>
                 <Row

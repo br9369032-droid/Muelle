@@ -97,10 +97,10 @@ pub struct Strings {
     /// The full-screen launcher.
     pub search_apps: &'static str,
     pub pinned: &'static str,
-    pub recommended: &'static str,
     pub all_apps: &'static str,
-    /// Under a new app, among the recommendations.
-    pub recently_added: &'static str,
+    /// The grid/list switch beside the search field.
+    pub grid_view: &'static str,
+    pub list_view: &'static str,
     /// In the order of `categories::Category`.
     pub categories: [&'static str; 10],
     pub lock: &'static str,
@@ -113,8 +113,7 @@ pub struct Strings {
     pub move_first: &'static str,
     pub move_left: &'static str,
     pub move_right: &'static str,
-    pub pin_to_dock: &'static str,
-    pub unpin_from_dock: &'static str,
+    /// Pinning is one list for the dock and the launcher.
     pub pin: &'static str,
     pub unpin: &'static str,
     pub open: &'static str,

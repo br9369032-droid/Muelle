@@ -42,6 +42,9 @@ pub struct Strings {
     pub ungroup: &'static str,
     /// Adds a separator after a pinned app or group (issue #152).
     pub add_separator: &'static str,
+    /// Adds a separator at the end of the pinned list, from the dock's own
+    /// menu or the trash's.
+    pub add_separator_to_dock: &'static str,
     pub settings: &'static str,
     pub run_as_admin: &'static str,
     pub task_manager: &'static str,

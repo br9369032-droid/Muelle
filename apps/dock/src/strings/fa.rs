@@ -61,6 +61,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "&بستن",
     ungroup: "&لغو گروه‌بندی",
     add_separator: "افزودن &جداکننده پس از این",
+    add_separator_to_dock: "افزودن &جداکننده",
     settings: "تنظیمات &Muelle…",
     run_as_admin: "اجرا به‌عنوان &مدیر",
     task_manager: "مدیر &وظیفه",

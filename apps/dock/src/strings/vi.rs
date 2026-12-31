@@ -61,6 +61,7 @@ pub(super) const TEXT: Strings = Strings {
     close_window: "&Đóng",
     ungroup: "&Hủy nhóm",
     add_separator: "Thêm dải &phân cách sau",
+    add_separator_to_dock: "Thêm dải &phân cách",
     settings: "&Cài đặt Muelle…",
     run_as_admin: "Chạy với quyền &quản trị",
     task_manager: "Trình quản lý &tác vụ",

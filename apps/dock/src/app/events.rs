@@ -1465,6 +1465,15 @@ pub(super) unsafe extern "system" fn wndproc(
                 });
                 return LRESULT(1);
             }
+            // SAFETY: The data of the message being handled.
+            if let Some(order) = unsafe { muelle_shell::dock_link::reorder_request(l) } {
+                // SAFETY: Answers the message being handled.
+                let _ = unsafe { ReplyMessage(LRESULT(1)) };
+                with_app_then("reordenar desde Launchpad", |app| {
+                    app.reorder_pinned_from_launchpad(&order)
+                });
+                return LRESULT(1);
+            }
         }
         _ if CONFIG_CHANGED.get() == Some(&msg) => with_app("ajustes", |app| {
             app.reload_config()?;

@@ -235,7 +235,6 @@ export interface DateFonts {
 export interface Config {
   version: number;
   pinned: string[];
-  recent: string[];
   autoHide: boolean;
   smartHide: boolean;
   iconSize: number;
@@ -349,9 +348,6 @@ export interface Config {
   /** Files dropped on the island are kept as copies to drag elsewhere; off by default. */
   menuBarShelf?: boolean;
   showIndicators: boolean;
-  showRecents: boolean;
-  /** A divider between pinned apps and running apps that are not pinned. */
-  separatePinned?: boolean;
   bounceOnOpen: boolean;
   /** The soft highlight that sweeps across the Dock's glass. */
   dockShimmer?: boolean;
@@ -488,7 +484,7 @@ export const exportMascot = (design: MascotDesign) =>
 export const openRepository = () => invoke<void>("open_repository");
 /** Version, Windows build, displays and settings without location or user name. */
 export const diagnostics = () => invoke<string>("diagnostics");
-/** Applies a pasted report or config.json; pinned and recent apps stay. */
+/** Applies a pasted report or config.json; pinned apps stay. */
 export const importSettings = (text: string) =>
   invoke<Config>("import_settings", { text });
 let wallpaperRequest: Promise<string | null> | undefined;
