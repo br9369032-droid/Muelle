@@ -22,7 +22,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "تشغيل كمسؤول",
     task_manager: "مدير المهام",
     windows_settings: "إعدادات Windows",
-    accessories_title: "بطارية الملحقات",
     folder_empty: "(فارغ)",
     folder_unavailable: "المجلد غير متاح",
     remove_from_dock: "إزالة من Dock",

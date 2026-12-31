@@ -49,7 +49,6 @@ pub struct Strings {
     pub run_as_admin: &'static str,
     pub task_manager: &'static str,
     pub windows_settings: &'static str,
-    pub accessories_title: &'static str,
     pub folder_empty: &'static str,
     pub folder_unavailable: &'static str,
     pub remove_from_dock: &'static str,

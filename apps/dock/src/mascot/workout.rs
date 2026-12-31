@@ -468,7 +468,7 @@ mod tests {
                         let bar = rig.bar(pose);
                         assert!(bar.Y >= 0.0, "{character:?}: plates above the sprite");
                         assert!(
-                            geometry.body_top + bar.Y + rig.bar_size.1 <= height as f32 - 1.5,
+                            geometry.sprite_top + bar.Y + rig.bar_size.1 <= height as f32 - 1.5,
                             "{character:?}: plates below the menu bar"
                         );
                         for side in 0..2 {

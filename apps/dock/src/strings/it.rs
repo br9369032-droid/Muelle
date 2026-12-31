@@ -50,7 +50,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "Esegui come ammi&nistratore",
     task_manager: "&Gestione attività",
     windows_settings: "Impostazioni di &Windows",
-    accessories_title: "Batteria degli accessori",
     folder_empty: "(vuota)",
     folder_unavailable: "Cartella non disponibile",
     remove_from_dock: "&Rimuovi dal Dock",

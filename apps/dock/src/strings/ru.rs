@@ -58,7 +58,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "Запуск от имени &администратора",
     task_manager: "&Диспетчер задач",
     windows_settings: "&Параметры Windows",
-    accessories_title: "Заряд аксессуаров",
     folder_empty: "(пусто)",
     folder_unavailable: "Папка недоступна",
     remove_from_dock: "&Убрать из Dock",

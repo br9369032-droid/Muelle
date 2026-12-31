@@ -14,7 +14,6 @@ use windows::Win32::{
     Foundation::{HWND, POINT, RECT, SYSTEMTIME},
     System::SystemInformation::GetLocalTime,
     UI::{
-        Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
         WindowsAndMessaging::{KillTimer, SetTimer},
     },
 };
@@ -25,7 +24,7 @@ use super::{
     Action, CLOCK_TIMER, INPUT_EVERY_MS, INPUT_TIMER, Look, MONITOR_EVERY_MS,
     MONITOR_FIRST_MS, MONITOR_TIMER, MenuBar, NETWORK_TIMER, OFFLINE_GRACE, Panel, PanelAction,
     SECONDS_TIMER, Status, accessory_readings, controls::same_volume_indicator,
-    geometry::{available_panel, toggle_panel},
+    geometry::available_panel,
     status_tip,
 };
 
@@ -292,19 +291,6 @@ impl MenuBar {
             .map(|hit| hit.action)
         {
             match action {
-                PanelAction::Toggle(panel) => {
-                    self.panel = toggle_panel(self.panel, panel);
-                    if self.panel.is_some() {
-                        let mut track = TRACKMOUSEEVENT {
-                            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                            dwFlags: TME_LEAVE,
-                            hwndTrack: self.hwnd,
-                            dwHoverTime: 0,
-                        };
-                        // SAFETY: `track` describes our live window.
-                        unsafe { TrackMouseEvent(&mut track)? };
-                    }
-                }
                 PanelAction::Volume(_) | PanelAction::AppVolume(_, _) => {
                     return Ok(());
                 } // Handled on press/drag.

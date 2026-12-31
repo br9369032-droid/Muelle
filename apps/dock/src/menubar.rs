@@ -157,7 +157,6 @@ const HIDE_MS: u32 = 130;
 const HIDE_FALLBACK_MS: u32 = HIDE_MS + 250;
 const HIDE_ANIMATION_DONE: u32 = WM_APP + 29;
 const PANEL_GAP: f32 = 5.0;
-pub(crate) const PANEL_RADIUS: f32 = 18.0;
 pub(crate) const PANEL_SHADOW_MARGIN: f32 = 20.0;
 const WM_POWERBROADCAST: u32 = 0x0218;
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -412,10 +411,6 @@ impl Span {
     pub(crate) fn width(self) -> f32 {
         self.right - self.left
     }
-    pub(crate) fn fraction(self, x: f32) -> Option<f64> {
-        (x.is_finite() && self.width() > 0.0)
-            .then(|| f64::from(((x - self.left) / self.width()).clamp(0.0, 1.0)))
-    }
 }
 
 /// A volume slider in window pixels, from `start` (0 %) to `end` (100 %):
@@ -432,7 +427,6 @@ pub(crate) struct VolumeTrack {
 
 #[derive(Clone, Copy)]
 pub(crate) enum PanelAction {
-    Toggle(Panel),
     Volume(VolumeTrack),
     AppVolume(usize, VolumeTrack),
     ToggleAppMute(usize),

@@ -54,7 +54,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "관리자 권한으로 실행(&D)",
     task_manager: "작업 관리자(&M)",
     windows_settings: "Windows 설정(&W)",
-    accessories_title: "주변기기 배터리",
     folder_empty: "(비어 있음)",
     folder_unavailable: "폴더를 사용할 수 없음",
     remove_from_dock: "독에서 제거(&R)",

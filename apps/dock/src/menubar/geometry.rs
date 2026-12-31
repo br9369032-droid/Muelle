@@ -83,20 +83,7 @@ pub(super) fn available_panel(open: Option<Panel>, has_volume: bool) -> Option<P
     }
 }
 
-pub(super) fn toggle_panel(open: Option<Panel>, clicked: Panel) -> Option<Panel> {
-    (open != Some(clicked)).then_some(clicked)
-}
 
-pub(super) fn panel_span(trigger: Span, screen_width: f32, desired: f32) -> Span {
-    let width = desired.max(trigger.width()).min(screen_width);
-    let left = ((trigger.left + trigger.right - width) / 2.0)
-        .clamp(0.0, screen_width - width)
-        .round();
-    Span {
-        left,
-        right: left + width,
-    }
-}
 
 pub(crate) fn popup_surface(
     gfx: &Gfx,

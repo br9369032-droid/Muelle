@@ -150,6 +150,7 @@ pub enum Place {
         top: i32,
         edge: DockEdge,
     },
+    #[allow(dead_code)]
     /// Walking inside the menu bar, smaller: `left..right` is free room in
     /// it and `top..bottom` the bar.
     Bar {

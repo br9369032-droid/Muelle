@@ -27,19 +27,8 @@ mod tiles;
 use text::{set_text_direction, text_font};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RepeatGlyph {
-    Off,
-    All,
-    One,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum TransportGlyph {
-    Previous,
-    Play,
-    Pause,
-    Next,
-}
 
 use anyhow::{Context, Result};
 use muelle_core::frame::DockEdge;
@@ -81,7 +70,7 @@ use windows::{
             DirectWrite::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                DWRITE_HIT_TEST_METRICS, DWRITE_MEASURING_MODE_NATURAL, DWRITE_OVERHANG_METRICS,
+                DWRITE_MEASURING_MODE_NATURAL, DWRITE_OVERHANG_METRICS,
                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
                 DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
                 DWRITE_TRIMMING, DWRITE_TRIMMING_GRANULARITY_CHARACTER,
@@ -92,7 +81,7 @@ use windows::{
         },
         System::WinRT::Composition::{ICompositionDrawingSurfaceInterop, ICompositorInterop},
     },
-    core::{BOOL, Interface, w},
+    core::{Interface, w},
 };
 use windows_numerics::{Matrix3x2, Vector2};
 
@@ -450,11 +439,4 @@ impl Ink {
         }
     }
 
-    fn faded(self) -> D2D1_COLOR_F {
-        match self {
-            Self::Dark => rgb(0.0, 0.0, 0.0, 0.5),
-            Self::Light => rgb(1.0, 1.0, 1.0, 0.55),
-            Self::Alert => rgb(0.92, 0.20, 0.17, 0.55),
-        }
-    }
 }

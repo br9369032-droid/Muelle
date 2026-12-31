@@ -134,6 +134,7 @@ impl Companion {
     /// Rebase the same keyframes: preserve screen position unless the new gap
     /// excludes it. A larger gap must not undo an earlier necessary adjustment.
     /// With insufficient room, leave this view paused until a later layout fits.
+    #[allow(dead_code)]
     pub fn reflow_bar(&mut self, place: Place) -> Result<bool> {
         if self.place == place {
             return Ok(true);

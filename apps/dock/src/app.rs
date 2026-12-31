@@ -208,6 +208,7 @@ const TASKBAR_PREFS_CHANGED: u32 = WM_APP + 10;
 /// Posted by a retained card's window: pointer, click or drag on it
 /// (see `card_signal`). No Dock cards remain to handle it; the message
 /// is simply ignored by the app window.
+#[cfg(test)]
 const CARD_EVENT: u32 = WM_APP + 111;
 
 /// Magnification range, in icons on either side of the cursor.
@@ -679,6 +680,7 @@ struct Dragging {
 enum DropAction {
     Nothing,
     OpenWith(String),
+    #[allow(dead_code)]
     Recycle,
     Transfer { folder: String, copy: bool },
     Pin { id: String, before: Option<String> },
@@ -1159,6 +1161,7 @@ static ACTIONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 
 /// A retained card's window told something: post it to the Dock's own
 /// window rather than re-entering the app from a window callback.
+#[cfg(test)]
 pub(crate) fn card_signal(source: HWND, event: usize) {
     use windows::Win32::{
         Foundation::{LPARAM, WPARAM},

@@ -45,7 +45,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "Als &Administrator ausführen",
     task_manager: "Task-&Manager",
     windows_settings: "&Windows-Einstellungen",
-    accessories_title: "Akkustand von Zubehör",
     folder_empty: "(leer)",
     folder_unavailable: "Ordner nicht verfügbar",
     remove_from_dock: "Aus dem Dock &entfernen",

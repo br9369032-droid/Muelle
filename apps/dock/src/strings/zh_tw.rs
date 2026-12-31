@@ -22,7 +22,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "以管理員身份執行",
     task_manager: "工作管理員",
     windows_settings: "Windows 設定",
-    accessories_title: "配件電量",
     folder_empty: "（空）",
     folder_unavailable: "資料夾不可用",
     remove_from_dock: "從程式塢中移除",

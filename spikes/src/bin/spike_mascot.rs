@@ -1,4 +1,4 @@
-//! Plays one of the crab's acts (the real `mascot.rs` and `gfx.rs`) on the
+//! Plays one of the mascot's acts (the real `mascot.rs` and `gfx.rs`) on the
 //! screen and saves frames of it, to review the choreography. Usage:
 //! `spike_mascot <fresh|nervous|exhausted|charging|unplugged|sleepy> <out folder>`.
 
@@ -75,15 +75,15 @@ fn main() {
             _ => None,
         };
         if let Some(place) = exact {
-            let mut crab = mascot::Mascot::play(&gfx, mascot::Character::Crab, act, place, 1.25)
+            let mut mascot = mascot::Mascot::play(&gfx, mascot::Character::Santa, act, place, 1.25)
                 .expect("play");
             let mut msg = MSG::default();
-            while !crab.finished() {
+            while !mascot.finished() {
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     DispatchMessageW(&msg);
                 }
                 std::thread::sleep(Duration::from_millis(5));
-                let _ = &mut crab;
+                let _ = &mut mascot;
             }
             return;
         }
@@ -112,13 +112,13 @@ fn main() {
                 },
             ),
         };
-        let mut crab =
-            mascot::Mascot::play(&gfx, mascot::Character::Crab, act, place, 1.25).expect("play");
+        let mut mascot =
+            mascot::Mascot::play(&gfx, mascot::Character::Santa, act, place, 1.25).expect("play");
         let start = Instant::now();
         let marks = [0.15, 0.35, 0.7, 1.2, 1.8, 2.4, 3.1, 4.2];
         let mut next = 0;
         let mut msg = MSG::default();
-        while !crab.finished() {
+        while !mascot.finished() {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 DispatchMessageW(&msg);
             }
@@ -136,7 +136,7 @@ fn main() {
                 next += 1;
             }
             std::thread::sleep(Duration::from_millis(5));
-            let _ = &mut crab;
+            let _ = &mut mascot;
         }
         println!("act over after {:.2} s", start.elapsed().as_secs_f32());
     }

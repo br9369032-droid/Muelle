@@ -54,7 +54,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "Chạy với quyền &quản trị",
     task_manager: "Trình quản lý &tác vụ",
     windows_settings: "Cài đặt &Windows",
-    accessories_title: "Pin phụ kiện",
     folder_empty: "(trống)",
     folder_unavailable: "Thư mục không khả dụng",
     remove_from_dock: "&Gỡ khỏi Dock",

@@ -54,7 +54,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "اجرا به‌عنوان &مدیر",
     task_manager: "مدیر &وظیفه",
     windows_settings: "تنظیمات &Windows",
-    accessories_title: "باتری لوازم جانبی",
     folder_empty: "(خالی)",
     folder_unavailable: "پوشه در دسترس نیست",
     remove_from_dock: "&حذف از داک",

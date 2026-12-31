@@ -22,7 +22,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "প্রশাসক হিসেবে চালান",
     task_manager: "টাস্ক ম্যানেজার",
     windows_settings: "Windows সেটিংস",
-    accessories_title: "আনুষঙ্গিক ডিভাইসের ব্যাটারি",
     folder_empty: "(খালি)",
     folder_unavailable: "ফোল্ডার পাওয়া যাচ্ছে না",
     remove_from_dock: "ডক থেকে সরান",

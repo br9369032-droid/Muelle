@@ -171,6 +171,7 @@ pub enum Entrance {
     /// Just turned on: hello, with a double hop.
     Greet,
     /// Back from (or arriving at) the menu bar: fades in with a hop.
+    #[allow(dead_code)]
     Arrive,
 }
 
@@ -512,6 +513,7 @@ impl Companion {
     }
 
     /// Whether its next dock round ends with a visit to the menu bar.
+    #[allow(dead_code)]
     pub fn set_trip_due(&mut self, due: bool) {
         self.trip_due = due;
     }

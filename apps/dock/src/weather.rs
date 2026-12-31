@@ -1,11 +1,14 @@
 //! Retained cards: their window and placement. (The module keeps its
 //! historical name.)
+#[cfg(test)]
 #[path = "weather/card.rs"]
 mod card;
+#[cfg(test)]
 #[path = "weather/placement.rs"]
 mod placement;
 #[cfg(test)]
 pub use card::{Card, Face, Key};
+#[cfg(test)]
 pub use placement::Placement;
 /// Only for card-owned trees: no brushes from the Dock/asset cache enter them.
 /// Detach first, then explicitly release surfaces on the shared compositor.

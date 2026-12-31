@@ -54,7 +54,6 @@ pub(super) const TEXT: Strings = Strings {
     run_as_admin: "Yönetici olarak ç&alıştır",
     task_manager: "Görev Yö&neticisi",
     windows_settings: "&Windows Ayarları",
-    accessories_title: "Aksesuar pili",
     folder_empty: "(boş)",
     folder_unavailable: "Klasör kullanılamıyor",
     remove_from_dock: "Dock’tan &Kaldır",
