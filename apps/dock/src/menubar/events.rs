@@ -44,7 +44,6 @@ impl MenuBar {
         // Only reread registry-backed indicators. This event must not trigger
         // network/audio queries or accessory discovery.
         self.status.buttons = status::taskbar_buttons();
-        self.status.battery_percentage = status::battery_percentage_enabled();
         self.status.privacy = status::privacy();
         self.status.clock_seconds = status::clock_seconds_enabled();
         self.schedule_next_second();
@@ -178,7 +177,6 @@ impl MenuBar {
             volume: self.audio.as_mut().and_then(AudioWatch::volume),
             buttons: status::taskbar_buttons(),
             privacy: status::privacy(),
-            battery_percentage: status::battery_percentage_enabled(),
             clock_seconds: status::clock_seconds_enabled(),
         };
     }

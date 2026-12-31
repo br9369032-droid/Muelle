@@ -282,7 +282,6 @@ struct Status {
     volume: Option<Volume>,
     buttons: TaskbarButtons,
     privacy: Privacy,
-    battery_percentage: bool,
     clock_seconds: bool,
 }
 

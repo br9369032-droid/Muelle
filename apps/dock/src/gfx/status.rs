@@ -9,24 +9,23 @@ mod network_glyph {
     pub const WIFI_FULL: char = '\u{E701}';
 }
 
-const BATTERY_CRITICAL_PERCENT: u8 = 6;
+/// Below this charge the percentage and the battery both turn red.
+const BATTERY_LOW_PERCENT: u8 = 20;
 
-const BATTERY_CHARGING_COLOR: D2D1_COLOR_F = rgb(0.20, 0.78, 0.35, 1.0);
-
-const BATTERY_CRITICAL_COLOR: D2D1_COLOR_F = rgb(1.0, 0.27, 0.23, 1.0);
-
-const BATTERY_SAVER_COLOR: D2D1_COLOR_F = rgb(0.98, 0.60, 0.0, 1.0);
-
-fn battery_fill_color(percent: u8, charging: bool, saver: bool, ink: Ink) -> D2D1_COLOR_F {
-    if charging {
-        BATTERY_CHARGING_COLOR
-    } else if percent <= BATTERY_CRITICAL_PERCENT {
-        BATTERY_CRITICAL_COLOR
-    } else if saver {
-        BATTERY_SAVER_COLOR
+/// The battery is drawn in the menu bar's own ink, like every other status
+/// icon: the level is the filled share of the body and charging adds a small
+/// bolt inside it. Only a low charge recolours it (red, below
+/// `BATTERY_LOW_PERCENT`), in either theme.
+fn battery_ink(percent: u8, ink: Ink) -> Ink {
+    if percent < BATTERY_LOW_PERCENT {
+        Ink::Alert
     } else {
-        ink.color()
+        ink
     }
+}
+
+fn battery_fill_color(percent: u8, ink: Ink) -> D2D1_COLOR_F {
+    battery_ink(percent, ink).color()
 }
 
 impl Gfx {
@@ -384,26 +383,34 @@ impl Gfx {
         })
     }
 
-    /// Battery outline filled to `percent`, matching Windows 11 status colors:
-    /// green while charging, red when critically low (<= 6%), orange on energy
-    /// saver, and the bar ink otherwise.
+    /// The percentage beside the battery, in the bar ink, or red with the
+    /// battery when the charge is low.
+    pub fn battery_label_brush(&self, percent: u8, scale: f32, ink: Ink) -> Result<LabelBrush> {
+        self.text_brush(&format!("{percent}%"), scale, false, battery_ink(percent, ink))
+    }
+
+    /// Small battery outline filled to `percent`, in the bar ink like the
+    /// other status icons (red below `BATTERY_LOW_PERCENT`). Charging cuts a
+    /// small bolt through the level; energy saver changes nothing here (the
+    /// percentage and tooltip say it).
     pub fn battery_brush(
         &self,
         percent: u8,
         charging: bool,
-        saver: bool,
+        _saver: bool,
         scale: f32,
         ink: Ink,
     ) -> Result<LabelBrush> {
-        let (width, height) = ((26.0 * scale).round(), (12.0 * scale).round());
+        let (width, height) = ((23.0 * scale).round(), (11.0 * scale).round());
         let brush = self.draw(width as u32, height as u32, |dc| {
-            let stroke = (1.0 * scale).max(1.0);
+            let stroke = (1.1 * scale).max(1.0);
             let cap = 2.0 * scale;
             let body_right = width - cap - stroke;
-            let level = battery_fill_color(percent, charging, saver, ink);
+            let ink = battery_ink(percent, ink);
+            let level = battery_fill_color(percent, ink);
             // SAFETY: The brushes live for the drawing calls.
             unsafe {
-                let outline = dc.CreateSolidColorBrush(&ink.faded(), None)?;
+                let outline = dc.CreateSolidColorBrush(&ink.color(), None)?;
                 let fill = dc.CreateSolidColorBrush(&level, None)?;
                 dc.DrawRoundedRectangle(
                     &D2D1_ROUNDED_RECT {
@@ -433,14 +440,17 @@ impl Gfx {
                     },
                     &outline,
                 );
-                let inset = stroke * 2.0;
+                let inset = stroke * 1.8;
                 let room = body_right - 2.0 * inset;
+                let filled = (room * f32::from(percent.min(100)) / 100.0)
+                    .max(if percent == 0 { 0.0 } else { 2.0 * scale })
+                    .min(room);
                 dc.FillRoundedRectangle(
                     &D2D1_ROUNDED_RECT {
                         rect: D2D_RECT_F {
                             left: inset,
                             top: inset,
-                            right: inset + room * f32::from(percent.min(100)) / 100.0,
+                            right: inset + filled,
                             bottom: height - inset,
                         },
                         radiusX: 1.5 * scale,
@@ -453,7 +463,7 @@ impl Gfx {
                     // clear gap cut around it so it reads over the level.
                     let bolt = dc.GetFactory()?.CreatePathGeometry()?;
                     let sink = bolt.Open()?;
-                    let (bolt_width, bolt_height) = (height * 0.62, height * 1.04);
+                    let (bolt_width, bolt_height) = (height * 0.48, height * 0.82);
                     let left = (body_right - bolt_width) / 2.0;
                     let top = (height - bolt_height) / 2.0;
                     let at = |x: f32, y: f32| Vector2 {
@@ -474,7 +484,7 @@ impl Gfx {
                     sink.Close()?;
                     let clear = dc.CreateSolidColorBrush(&TRANSPARENT, None)?;
                     dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-                    dc.DrawGeometry(&bolt, &clear, 2.0 * stroke, None);
+                    dc.DrawGeometry(&bolt, &clear, 1.6 * stroke, None);
                     dc.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
                     let ink = dc.CreateSolidColorBrush(&ink.color(), None)?;
                     dc.FillGeometry(&bolt, &ink, None);
@@ -495,36 +505,16 @@ mod battery_color_tests {
     use super::*;
 
     #[test]
-    fn battery_color_follows_windows_11_priority_and_thresholds() {
-        for percent in [0, 5, 6, 7, 20, 100] {
-            for saver in [false, true] {
-                assert_eq!(
-                    battery_fill_color(percent, true, saver, Ink::Light),
-                    BATTERY_CHARGING_COLOR
-                );
+    fn battery_is_the_bar_ink_until_low_then_red() {
+        for ink in [Ink::Light, Ink::Dark] {
+            for percent in [20, 21, 80, 100] {
+                assert_eq!(battery_ink(percent, ink), ink);
+                assert_eq!(battery_fill_color(percent, ink), ink.color());
             }
-        }
-        for percent in [0, 1, 5, 6] {
-            for saver in [false, true] {
-                assert_eq!(
-                    battery_fill_color(percent, false, saver, Ink::Light),
-                    BATTERY_CRITICAL_COLOR
-                );
+            for percent in [0, 5, 19] {
+                assert_eq!(battery_ink(percent, ink), Ink::Alert);
+                assert_eq!(battery_fill_color(percent, ink), Ink::Alert.color());
             }
-        }
-        for percent in [7, 15, 20, 30, 80, 100] {
-            assert_eq!(
-                battery_fill_color(percent, false, true, Ink::Light),
-                BATTERY_SAVER_COLOR
-            );
-            assert_eq!(
-                battery_fill_color(percent, false, false, Ink::Light),
-                Ink::Light.color()
-            );
-            assert_eq!(
-                battery_fill_color(percent, false, false, Ink::Dark),
-                Ink::Dark.color()
-            );
         }
     }
 }

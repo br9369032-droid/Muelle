@@ -169,7 +169,6 @@ impl MenuBar {
                 volume: None,
                 buttons: TaskbarButtons::default(),
                 privacy: Privacy::default(),
-                battery_percentage: false,
                 clock_seconds: false,
             },
             widgets,

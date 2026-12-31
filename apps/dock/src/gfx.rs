@@ -437,6 +437,8 @@ pub enum Ink {
     Dark,
     /// Light content for a dark bar.
     Light,
+    /// Low-battery red, readable on either theme.
+    Alert,
 }
 
 impl Ink {
@@ -444,6 +446,7 @@ impl Ink {
         match self {
             Self::Dark => rgb(0.0, 0.0, 0.0, 0.86),
             Self::Light => rgb(1.0, 1.0, 1.0, 0.94),
+            Self::Alert => rgb(0.92, 0.20, 0.17, 1.0),
         }
     }
 
@@ -451,6 +454,7 @@ impl Ink {
         match self {
             Self::Dark => rgb(0.0, 0.0, 0.0, 0.5),
             Self::Light => rgb(1.0, 1.0, 1.0, 0.55),
+            Self::Alert => rgb(0.92, 0.20, 0.17, 0.55),
         }
     }
 }

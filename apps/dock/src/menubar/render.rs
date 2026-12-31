@@ -395,12 +395,11 @@ impl MenuBar {
         }
         let mut battery_label = None;
         if let Some(battery) = look.battery {
-            if status.battery_percentage {
-                battery_label = Some((
-                    items.len(),
-                    gfx.text_brush(&format!("{}%", battery.percent), size, false, ink)?,
-                ));
-            }
+            // Percentage number plus a small battery; both turn red when low.
+            battery_label = Some((
+                items.len(),
+                gfx.battery_label_brush(battery.percent, size, ink)?,
+            ));
             items.push((
                 gfx.battery_brush(battery.percent, battery.charging, battery.saver, size, ink)?,
                 Action::Power,
