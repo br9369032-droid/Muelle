@@ -1,5 +1,5 @@
 //! Times the dock's startup step "aplicaciones y anclajes" piece by piece:
-//! the existence check of every pinned and recent app, and the read of the
+//! the existence check of every pinned app, and the read of the
 //! Windows taskbar's pins. Read-only: nothing is pinned, unpinned or saved.
 //!
 //! cargo run -p spikes --release --bin spike_startup_pins
@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
     // SAFETY: Balanced by process exit.
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let config = muelle_config::load(&muelle_config::default_path())?.unwrap_or_default();
-    let all = config.pinned.iter().chain(config.recent.iter());
+    let all = config.pinned.iter();
     let start = Instant::now();
     for id in all {
         let t = Instant::now();
