@@ -20,7 +20,7 @@ use super::{
     CMD_FOLDER_SORT_ADDED, CMD_FOLDER_SORT_KIND, CMD_FOLDER_SORT_MODIFIED, CMD_FOLDER_SORT_NAME,
     CMD_FOLDER_VIEW_FAN, CMD_FOLDER_VIEW_GRID, CMD_FOLDER_VIEW_LIST,
     CMD_HIDE_FIXED, CMD_ICON_COLOR, CMD_JUMP, CMD_OPEN, CMD_PINNED_FOLDER_REMOVE, CMD_QUIT_APP,
-    CMD_QUIT_DOCK, CMD_REMOVE_SEPARATOR, CMD_REVEAL, CMD_RUN_AS_ADMIN, CMD_SETTINGS,
+    CMD_QUIT_DOCK, CMD_REMOVE_SEARCH, CMD_REMOVE_SEPARATOR, CMD_REVEAL, CMD_RUN_AS_ADMIN, CMD_SETTINGS,
     CMD_START_APPS, CMD_START_COMPUTER_MANAGEMENT, CMD_START_DESKTOP, CMD_START_DEVICE_MANAGER,
     CMD_START_DISK_MANAGEMENT, CMD_START_EVENT_VIEWER, CMD_START_MOBILITY, CMD_START_NETWORK,
     CMD_START_RUN, CMD_START_SHELL, CMD_START_SHELL_ADMIN, CMD_START_SYSTEM, CMD_TASK_MANAGER,
@@ -704,6 +704,7 @@ impl App {
             }
             Role::Search => {
                 items.push(MenuItem::action(CMD_OPEN, t.open));
+                items.push(MenuItem::action(CMD_REMOVE_SEARCH, t.remove_from_dock));
             }
             Role::Window => {
                 items.push(MenuItem::action(CMD_OPEN, t.open));
@@ -874,6 +875,18 @@ impl App {
                     save_settings(&self.roster, &self.config);
                     self.refresh()?;
                 }
+                None
+            }
+            CMD_REMOVE_SEARCH => {
+                self.config.search.dock_entry = false;
+                if let Ok(search) = serde_json::to_value(&self.config.search) {
+                    let patch = serde_json::Map::from_iter([("search".to_owned(), search)]);
+                    let _ = muelle_config::update_preferences(
+                        &muelle_config::default_path(),
+                        patch,
+                    );
+                }
+                self.refresh()?;
                 None
             }
             CMD_REMOVE_SEPARATOR => {
