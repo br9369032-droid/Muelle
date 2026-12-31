@@ -221,30 +221,32 @@ mod tests {
     const CAT: &str = include_str!("../../../../crates/muelle-config/src/mascot_design/cat.json");
 
     #[test]
-    fn a_pasted_design_is_drawn_and_anything_else_is_refused() {
-        let design = drawn(CAT).expect("the cat design parses");
-        let art = art(&design).expect("the cat has art");
+    fn a_pasted_design_is_drawn_and_anything_else_is_refused() -> Result<(), String> {
+        let design = drawn(CAT)?;
+        let art = art(&design).ok_or("no art")?;
         assert_eq!((art.width, art.height), (26, 19));
         assert!(art.src.starts_with("data:image/png;base64,"));
         assert!(drawn("{}").is_err());
         assert!(drawn("not a mascot").is_err());
         let split = CAT.replace("....OOnSOSOO", "..OOOOOOOO..");
         assert!(drawn(&split).is_err_and(|wrong| wrong.contains("row 2")));
+        Ok(())
     }
 
     #[test]
-    fn an_exported_file_imports_back_and_never_overwrites() {
+    fn an_exported_file_imports_back_and_never_overwrites() -> Result<(), String> {
         let folder =
             std::env::temp_dir().join(format!("muelle-mascot-export-{}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        let design = drawn(CAT).expect("the cat design parses");
-        let first = export_to(&folder, &design).expect("first export");
-        let second = export_to(&folder, &design).expect("second export");
+        let design = drawn(CAT)?;
+        let first = export_to(&folder, &design).map_err(|error| error.to_string())?;
+        let second = export_to(&folder, &design).map_err(|error| error.to_string())?;
         assert_ne!(first, second);
         assert!(first.is_file() && second.is_file());
-        let text = read_file(&first).expect("the export reads back");
-        assert_eq!(drawn(&text).expect("the export parses"), design);
+        let text = read_file(&first)?;
+        assert_eq!(drawn(&text)?, design);
         let _ = fs::remove_dir_all(&folder);
+        Ok(())
     }
 
     #[test]
