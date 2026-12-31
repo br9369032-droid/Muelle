@@ -215,7 +215,7 @@ impl Default for SearchConfig {
             close_on_blur: true,
             style: SearchStyle::Spotlight,
             launch_blur: true,
-            launch_dim: 30,
+            launch_dim: 12,
             theme: SearchTheme::Dock,
             glass: true,
             opacity: 80,

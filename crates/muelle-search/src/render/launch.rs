@@ -300,7 +300,7 @@ impl Painter<'_> {
     fn draw_pill(&self, view: &View, area: Area) {
         // Light translucent in both states (idle pill and the white
         // results panel it becomes), dark text: never the dark chip.
-        self.fill(of(area), area.height / 2.0, color(255, 255, 255, 0.62));
+        self.fill(of(area), 20.0, color(255, 255, 255, 0.92));
         self.outline(of(area), area.height / 2.0);
         let (left, top, bottom) = (area.left, area.top, area.top + area.height);
         self.text(
@@ -450,7 +450,7 @@ impl Painter<'_> {
         self.fill(
             of(area),
             area.height / 2.0,
-            color(255, 255, 255, if chosen { 0.92 } else { 0.38 }),
+            color(0, 0, 0, if chosen { 0.10 } else { 0.0 }),
         );
         if chosen {
             self.outline(of(area), area.height / 2.0);

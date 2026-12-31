@@ -21,8 +21,8 @@ const CELL_HEIGHT: f32 = 122.0;
 const MAX_COLUMNS: usize = 8;
 const SIDE: f32 = 80.0;
 pub const SEARCH_TOP: f32 = 52.0;
-const SEARCH_WIDTH: f32 = 360.0;
-const SEARCH_HEIGHT: f32 = 40.0;
+pub const SEARCH_WIDTH: f32 = 680.0;
+const SEARCH_HEIGHT: f32 = 52.0;
 const CONTENT_TOP: f32 = 116.0;
 const HEADER: f32 = 30.0;
 /// A category, with its name below: Start's four icons to a card.
@@ -107,6 +107,7 @@ pub struct Screen {
     pub cells: Vec<(Slot, Area)>,
     pub headings: Vec<(Heading, Area)>,
     pub pages: usize,
+    pub max_scroll: f32,
 }
 
 impl Screen {
@@ -192,13 +193,17 @@ pub fn screen(width: f32, height: f32, pinned: usize, apps: Apps, page: usize) -
     let heading = |top| area(left + 16.0, top, grid - 32.0, HEADER);
 
     let mut screen = Screen::default();
+    // Same box as Spotlight (680x52); the grid/list switch sits inside
+    // its right end, and is listed first so clicks there hit the switch,
+    // not the search field under it.
+    let search_left = (width - SEARCH_WIDTH) / 2.0;
+    let switch = search_left + SEARCH_WIDTH - 128.0;
+    screen.cells.push((Slot::GridView, area(switch, SEARCH_TOP + 6.0, 60.0, SEARCH_HEIGHT - 12.0)));
+    screen.cells.push((Slot::ListView, area(switch + 62.0, SEARCH_TOP + 6.0, 60.0, SEARCH_HEIGHT - 12.0)));
     screen.cells.push((
         Slot::Search,
-        area((width - SEARCH_WIDTH) / 2.0, SEARCH_TOP, SEARCH_WIDTH, SEARCH_HEIGHT),
+        area(search_left, SEARCH_TOP, SEARCH_WIDTH, SEARCH_HEIGHT),
     ));
-    let switch = ((width + SEARCH_WIDTH) / 2.0 + 16.0).min(width - 144.0).max(8.0);
-    screen.cells.push((Slot::GridView, area(switch, SEARCH_TOP, 64.0, SEARCH_HEIGHT)));
-    screen.cells.push((Slot::ListView, area(switch + 64.0, SEARCH_TOP, 64.0, SEARCH_HEIGHT)));
 
     let rows = if height < 860.0 { 1 } else { 2 };
     let pinned = pinned.min(rows * columns);
@@ -323,6 +328,44 @@ pub fn screen(width: f32, height: f32, pinned: usize, apps: Apps, page: usize) -
     let user = (from - 32.0 - 16.0).clamp(FOOTER, USER_WIDTH);
     screen.cells.push((Slot::User, area(32.0, footer, user, FOOTER)));
     screen.cells.push((Slot::Power, area(width - 32.0 - FOOTER, footer, FOOTER, FOOTER)));
+    screen
+}
+
+
+/// The list view as one vertically scrolling page: no pinned section, no
+/// page dots, letter groups over the whole height. `scroll` is clamped.
+pub fn screen_list(width: f32, height: f32, rows: &[Option<char>], scroll: f32) -> Screen {
+    let mut screen = screen(width, height, 0, Apps::Rows(&[]), 0);
+    screen.cells.retain(|(slot, _)| !matches!(slot, Slot::Page(_)));
+    screen.headings.clear();
+    screen.pages = 1;
+    let columns = (((width - 2.0 * SIDE) / CELL_WIDTH) as usize).clamp(1, MAX_COLUMNS);
+    let grid = columns as f32 * CELL_WIDTH;
+    let left = (width - grid) / 2.0;
+    let bottom = height - BOTTOM;
+    let total: f32 = rows.iter().map(|r| if r.is_some() { LIST_HEADING } else { LIST_ROW }).sum();
+    let max_scroll = (CONTENT_TOP + total - bottom).max(0.0);
+    screen.max_scroll = max_scroll;
+    let scroll = scroll.clamp(0.0, max_scroll);
+    let mut y = CONTENT_TOP - scroll;
+    let mut app = 0usize;
+    for row in rows {
+        let h = if row.is_some() { LIST_HEADING } else { LIST_ROW };
+        if y + h > CONTENT_TOP && y < bottom {
+            match row {
+                Some(letter) => screen.headings.push((
+                    Heading::Letter(*letter),
+                    Area { left: left + 16.0, top: y, width: grid - 32.0, height: LIST_HEADING },
+                )),
+                None => screen.cells.push((
+                    Slot::App(app),
+                    Area { left, top: y, width: grid, height: LIST_ROW },
+                )),
+            }
+        }
+        if row.is_none() { app += 1; }
+        y += h;
+    }
     screen
 }
 

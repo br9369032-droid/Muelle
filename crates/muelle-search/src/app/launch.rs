@@ -233,6 +233,7 @@ impl App {
             view: self.launch_view,
             editing: false,
             page: 0,
+            list_scroll: 0.0,
             selected: None,
             popup: None,
             confirming: None,
@@ -501,6 +502,17 @@ impl App {
     /// Turns a page once the wheel has moved a notch. Touchpads send many
     /// small steps, so each turn is given time to be seen before the next.
     pub(super) fn page_wheel(&mut self, onward: i32) -> Action {
+        if self.launch.as_ref().is_some_and(|l| l.view == LaunchView::List && l.inside.is_none()) {
+            let max = self.launch.as_ref().map_or(0.0, |l| l.screen().max_scroll);
+            if let Some(launch) = &mut self.launch {
+                let next = (launch.list_scroll + onward as f32 / 120.0 * 240.0).clamp(0.0, max);
+                if (next - launch.list_scroll).abs() < 0.5 {
+                    return Action::None;
+                }
+                launch.list_scroll = next;
+            }
+            return Action::Redraw;
+        }
         if self.turned.is_some_and(|at| at.elapsed() < TURN_PAUSE) {
             return Action::None;
         }

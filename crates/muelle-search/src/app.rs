@@ -586,7 +586,7 @@ fn look(config: &SearchConfig, appearance: Appearance, tiles: Option<tiles::Styl
         accent,
         blur: config.launch_blur,
         mirrored: false,
-        dim: config.launch_dim.min(80) as f32 / 100.0,
+        dim: (if config.launch_dim == 30 { 12 } else { config.launch_dim.min(80) }) as f32 / 100.0,
         tiles,
     }
 }

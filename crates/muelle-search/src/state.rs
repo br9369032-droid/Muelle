@@ -39,6 +39,7 @@ pub struct Launch {
     /// pinned app removes it, the badge on another app pins it.
     pub editing: bool,
     pub page: usize,
+    pub list_scroll: f32,
     pub selected: Option<Slot>,
     pub popup: Option<Popup>,
     /// The menu item waiting for a second click.
@@ -63,13 +64,7 @@ impl Launch {
         }
         if self.view == LaunchView::List {
             let rows = launchpad::letter_rows(&self.apps);
-            return launchpad::screen(
-                width,
-                height,
-                self.pinned.len(),
-                Apps::Rows(&rows),
-                self.page,
-            );
+            return launchpad::screen_list(width, height, &rows, self.list_scroll);
         }
         let sizes: Vec<usize> = self.groups.iter().map(|(_, apps)| apps.len()).collect();
         let apps = if sizes.is_empty() {
