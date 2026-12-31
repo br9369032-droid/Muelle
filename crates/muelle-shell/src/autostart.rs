@@ -411,10 +411,6 @@ fn with_key(
 mod tests {
     use super::*;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
     #[test]
     fn configuration_mutex_serializes_independent_callers()
     -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
