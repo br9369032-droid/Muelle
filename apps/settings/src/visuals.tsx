@@ -1,7 +1,6 @@
 import { type CSSProperties, type ReactNode } from "react";
 import type {
   Appearance,
-  Config,
   DockDensity,
   DockPosition,
   GenieSpeed,
@@ -884,11 +883,6 @@ export function IconStylePreview({
       plain: "#2fbf58",
       tile: ["#7ee08a", "#26b04c"],
       white: true,
-    },
-    {
-      art: <img src={trashIcon} alt="" />,
-      plain: "",
-      tile: ["#ffffff", "#e7e7ec"],
     },
   ];
   return (
