@@ -7,8 +7,6 @@ mod backdrop;
 pub(crate) mod caption;
 #[path = "gfx/fitness.rs"]
 pub(crate) mod fitness;
-#[path = "gfx/media.rs"]
-pub(crate) mod media;
 #[path = "gfx/paragraph.rs"]
 mod paragraph;
 #[cfg(test)]
@@ -377,93 +375,6 @@ impl Gfx {
         Ok(brush)
     }
 
-    /// Opaque island silhouette with curved shoulders at the screen edge.
-    pub fn island_mask(
-        &self,
-        width: f32,
-        height: f32,
-        scale: f32,
-    ) -> Result<CompositionSurfaceBrush> {
-        self.island_shape(width, height, scale, None)
-    }
-
-    /// The same silhouette as a line `line` wide along its sides and bottom,
-    /// just inside it: the edge of a grown notch that is not one solid colour.
-    pub fn island_outline(
-        &self,
-        width: f32,
-        height: f32,
-        scale: f32,
-        line: f32,
-    ) -> Result<CompositionSurfaceBrush> {
-        self.island_shape(width, height, scale, Some(line))
-    }
-
-    fn island_shape(
-        &self,
-        width: f32,
-        height: f32,
-        scale: f32,
-        line: Option<f32>,
-    ) -> Result<CompositionSurfaceBrush> {
-        self.draw(width.ceil() as u32, height.ceil() as u32, |dc| {
-            // Half the line inwards, so none of it falls outside the surface.
-            let half = line.map_or(0.0, |line| line * 0.5);
-            let (width, height) = (width - 2.0 * half, height - half);
-            let at = |x: f32, y: f32| Vector2 { X: x + half, Y: y };
-            let shoulder = (12.0 * scale).min(width / 5.0).min(height / 2.0);
-            let corner = (22.0 * scale)
-                .min(width / 2.0 - shoulder)
-                .min(height - shoulder);
-            // SAFETY: The geometries, sink and brush stay alive through the drawing calls.
-            unsafe {
-                let white = dc.CreateSolidColorBrush(&WHITE, None)?;
-                let shape = dc.GetFactory()?.CreatePathGeometry()?;
-                let sink = shape.Open()?;
-                // The outline leaves the top, at the screen's edge, open.
-                if line.is_some() {
-                    sink.BeginFigure(at(width, 0.0), D2D1_FIGURE_BEGIN_HOLLOW);
-                } else {
-                    sink.BeginFigure(at(0.0, 0.0), D2D1_FIGURE_BEGIN_FILLED);
-                    sink.AddLine(at(width, 0.0));
-                }
-                sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                    point1: at(width - shoulder, 0.0),
-                    point2: at(width - shoulder, shoulder * 0.7),
-                    point3: at(width - shoulder, shoulder),
-                });
-                sink.AddLine(at(width - shoulder, height - corner));
-                sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                    point1: at(width - shoulder, height - corner * 0.35),
-                    point2: at(width - shoulder - corner * 0.35, height),
-                    point3: at(width - shoulder - corner, height),
-                });
-                sink.AddLine(at(shoulder + corner, height));
-                sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                    point1: at(shoulder + corner * 0.35, height),
-                    point2: at(shoulder, height - corner * 0.35),
-                    point3: at(shoulder, height - corner),
-                });
-                sink.AddLine(at(shoulder, shoulder));
-                sink.AddBezier(&D2D1_BEZIER_SEGMENT {
-                    point1: at(shoulder, shoulder * 0.7),
-                    point2: at(shoulder, 0.0),
-                    point3: at(0.0, 0.0),
-                });
-                sink.EndFigure(if line.is_some() {
-                    D2D1_FIGURE_END_OPEN
-                } else {
-                    D2D1_FIGURE_END_CLOSED
-                });
-                sink.Close()?;
-                match line {
-                    Some(line) => dc.DrawGeometry(&shape, &white, line, None),
-                    None => dc.FillGeometry(&shape, &white, None),
-                }
-            }
-            Ok(())
-        })
-    }
 }
 
 fn draw_image(

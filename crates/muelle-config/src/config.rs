@@ -4,11 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Appearance, ClockFormat, DEFAULT_ICON_TILE_SCALE, DOCK_EDGE_GAP_RANGE, DOCK_WINDOW_GAP_RANGE,
-    DockApps, DockAutoHideSpeed, DockDensity, DockGroup, DockPosition, DockWidget, ExplorerIcon,
+    DockApps, DockAutoHideSpeed, DockDensity, DockGroup, DockPosition, ExplorerIcon,
     FolderSort, FolderView, GenieSpeed, ICON_SIZE_RANGE, ICON_TILE_SCALE_RANGE, IconPlate,
-    IconTileStyle, IslandPosition, IslandStyle, MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE,
-    MAX_QUOTE_CHARS, MAX_QUOTES, MascotCharacter, MascotDesign, MenuBarIcon, PinnedFolder,
-    PlayerStyle, QuoteChange, SearchConfig, StartIcon, WindowPreviews,
+    IconTileStyle, MAX_ICON_TILE_COLORS, MAX_MAGNIFIED_SIZE, MascotCharacter, MascotDesign,
+    MenuBarIcon, PinnedFolder, SearchConfig, StartIcon, WindowPreviews,
 };
 
 pub const CURRENT_VERSION: u32 = 1;
@@ -111,10 +110,6 @@ pub struct Config {
     /// beside its dock's Start icon, rather than on the primary display.
     /// Off by default: Muelle then leaves the key alone.
     pub start_on_pointer_display: bool,
-    pub show_trash: bool,
-    pub show_downloads: bool,
-    /// Keep Explorer pinned; otherwise it appears only while its windows are open.
-    pub pin_explorer: bool,
     /// Genie effect when minimizing. On by default; while enabled, the dock
     /// turns off the system's own window transitions (see plan, "Efecto genio").
     pub genie: bool,
@@ -145,23 +140,6 @@ pub struct Config {
     /// shows unless the window in front reaches under it. Settings offers it
     /// and `menu_bar_auto_hide` as one choice; auto-hide wins if both are on.
     pub menu_bar_smart_hide: bool,
-    /// Show what is playing (title, controls) in the menu bar. With this off
-    /// there is no island at all (issue #28).
-    pub menu_bar_music: bool,
-    /// Animated audio equalizer bars next to the track title in the menu bar island.
-    /// On by default; can be disabled in settings.
-    pub menu_bar_music_visualizer: bool,
-    /// Always show the music island in the menu bar backed by the PC's local
-    /// music library (playback + searchable list), even when no external media
-    /// session is active.
-    pub menu_bar_local_music: bool,
-    /// Optional override folder for the local music library. `None` scans the
-    /// user's Windows Music library (`FOLDERID_Music`).
-    pub menu_bar_music_folder: Option<String>,
-    /// Visual style and placement of the music island in the menu bar.
-    pub menu_bar_island_style: IslandStyle,
-    /// Expand the music island automatically on pointer hover.
-    pub menu_bar_island_hover_expand: bool,
     /// A bell at the right end of the menu bar that opens the Windows
     /// notification center and shows an unread indicator dot (issues #55, #322).
     /// On by default so unread notifications remain visible even while the Dock
@@ -196,11 +174,6 @@ pub struct Config {
     /// An always visible bar takes the colour of the maximized window under
     /// it, keeping the blur. Off by default.
     pub menu_bar_window_tint: bool,
-    /// The island with music in the menu bar. On by default.
-    pub menu_bar_island: bool,
-    /// Where the island sits along the bar.
-    pub menu_bar_island_position: IslandPosition,
-    pub menu_bar_player_style: PlayerStyle,
     /// Size of the icons and percentages on the right of the menu bar: the
     /// icon font size in logical pixels.
     pub menu_bar_icon_size: u8,
@@ -209,62 +182,8 @@ pub struct Config {
     pub menu_bar_clock_format: ClockFormat,
     /// Font size of the clock, in logical pixels.
     pub menu_bar_clock_size: u8,
-    /// One of the user's own phrases beside the status icons (issue #320),
-    /// at the clock's size. Off by default.
-    pub menu_bar_quote: bool,
-    /// The phrases, for the menu bar and the Dock's card (`dock_quote`).
-    pub quotes: Vec<String>,
-    pub quote_change: QuoteChange,
-    /// Which phrase shows: its place in the list, counted on from the hour or
-    /// the day while they change by themselves (see the Dock's `quote`).
-    pub quote_offset: u8,
-    /// The notch grows into its popup, as one piece.
-    pub menu_bar_island_merged: bool,
-    /// The grown notch takes the colour of what is playing, as a solid shape,
-    /// instead of the theme's material.
-    pub menu_bar_island_cover_tint: bool,
-    /// Media popups use the same deep dark surface and light ink
-    /// as the island itself, regardless of the active Muelle theme.
-    pub menu_bar_island_dark_popups: bool,
-    /// Claude Code notices (finished, permission request) in the menu bar;
-    /// installs hooks in Claude Code's settings.
-    pub menu_bar_island_ai_notices: bool,
-    /// A short sound with each of those notices.
-    pub menu_bar_island_ai_notices_sound: bool,
-    /// The island's shelf: files dropped on the island are copied there, to
-    /// be dragged into another app later. Emptied when the dock quits. Off by
-    /// default: it shows nothing until it is enabled and a file is dropped.
-    pub menu_bar_shelf: bool,
     /// Opt-in peripheral monitoring. Off means no accessory reader or queries.
     pub accessory_battery: bool,
-    /// The time and date in the Dock (issue #159). Off
-    /// by default: the menu bar already shows them.
-    pub dock_clock: bool,
-    /// A Now Playing media card at the Dock's end (issue #314). Off by
-    /// default; automatically hides when nothing is playing unless local music
-    /// is always visible.
-    pub dock_music: bool,
-    /// System status icons (network, volume, control center, hidden tray icons,
-    /// keyboard language, battery, privacy) grouped as a compact Control Center
-    /// card in the Dock (issue #314). Off by default.
-    pub dock_status: bool,
-    /// Live system monitor card (CPU %, RAM %, and network throughput) at the
-    /// Dock's end (issue #314). Off by default.
-    pub dock_system_monitor: bool,
-    /// The shelf as a card in the Dock (issue #314): files dropped on it are
-    /// copied there, to be dragged into another app later. The same shelf as
-    /// the menu bar's (`menu_bar_shelf`). Off by default.
-    pub dock_shelf: bool,
-    /// One of the user's own phrases (`quotes`) as a card in the Dock (issue
-    /// #320), apart from the menu bar's. Off by default.
-    pub dock_quote: bool,
-    /// The connected accessories' charge as a card in the Dock (issue #339),
-    /// apart from the menu bar's (`accessory_battery`). Off by default; it
-    /// shows while one tells its charge.
-    pub dock_accessories: bool,
-    /// The order of the cards at the Dock's end, as dragged there. See
-    /// `Config::dock_widgets`.
-    pub dock_widget_order: Vec<DockWidget>,
     /// The menu bar's tray icons as dragged there, by their Windows id. Text,
     /// because they are 64-bit numbers that JavaScript would round. Empty:
     /// Windows' own order. See `Config::tray_order`.
@@ -287,8 +206,8 @@ pub struct Config {
     pub desktop_date_place: crate::DesktopDatePlace,
     /// The mascot comes out for moments worth it (the charger, energy saver).
     pub mascot: bool,
-    /// Which one: Claude's crab by default, the cat, the fox, the capybara,
-    /// the mochi or the girl.
+    /// Which one: Santa by default, the cat, the fox, the capybara, the
+    /// mochi or the girl.
     pub mascot_character: MascotCharacter,
     /// The active mascot the user made with an AI, kept while another one is chosen.
     #[serde(deserialize_with = "crate::mascot_design::saved")]
@@ -297,13 +216,9 @@ pub struct Config {
     /// earlier ones (issue #441), bounded by `MAX_CUSTOM_MASCOTS`.
     #[serde(default, deserialize_with = "crate::mascot_design::saved_list")]
     pub mascot_designs: Vec<MascotDesign>,
-    /// Keep a lively companion on the visible Dock between events, visiting
-    /// the menu bar now and then. On by default; does not prevent automatic
-    /// hiding or animate in energy saver.
+    /// Keep a lively companion on the visible Dock between events. On by
+    /// default; does not prevent automatic hiding or animate in energy saver.
     pub mascot_always_visible: bool,
-    /// The mascot also suggests a break after 90 minutes of work without a
-    /// pause. Off by default: a reminder is only welcome when asked for.
-    pub mascot_break_reminder: bool,
     pub language: Language,
     /// The look of the dock, the menu bar and their menus and panels.
     /// `Auto` (the default) follows Windows' light or dark mode.
@@ -326,64 +241,6 @@ pub struct Config {
 }
 
 impl Config {
-    /// Whether Claude Code's notices have somewhere to show: the menu bar.
-    #[must_use]
-    pub fn claude_notices(&self) -> bool {
-        self.menu_bar_island_ai_notices && self.menu_bar
-    }
-
-    #[must_use]
-    pub fn claude_notice_sound(&self) -> bool {
-        self.menu_bar_island_ai_notices_sound && self.claude_notices()
-    }
-
-    /// Whether anything takes files for the shelf.
-    #[must_use]
-    pub fn shelf(&self) -> bool {
-        (self.menu_bar && self.menu_bar_shelf) || self.dock_shelf
-    }
-
-    /// The cards shown at the Dock's end, in their saved order. A card the
-    /// saved order lacks (added by a newer version, or never dragged) goes
-    /// where it first appears; repeats and unknown cards are ignored.
-    #[must_use]
-    pub fn dock_widgets(&self) -> Vec<DockWidget> {
-        self.dock_widgets_showing(|_| true)
-    }
-
-    /// Same as [`Self::dock_widgets`], without the cards that have nothing to
-    /// show now: they reserve no Dock space (no music playing).
-    #[must_use]
-    pub fn dock_widgets_showing(
-        &self,
-        has_content: impl Fn(DockWidget) -> bool,
-    ) -> Vec<DockWidget> {
-        let mut order: Vec<DockWidget> = Vec::with_capacity(DockWidget::ALL.len());
-        for &widget in &self.dock_widget_order {
-            if widget != DockWidget::Unknown && !order.contains(&widget) {
-                order.push(widget);
-            }
-        }
-        for (at, widget) in DockWidget::ALL.into_iter().enumerate() {
-            if !order.contains(&widget) {
-                order.insert(at.min(order.len()), widget);
-            }
-        }
-        order.retain(|&widget| {
-            let on = match widget {
-                DockWidget::Clock => self.dock_clock,
-                DockWidget::Media => self.dock_music,
-                DockWidget::Monitor => self.dock_system_monitor,
-                DockWidget::Shelf => self.dock_shelf,
-                DockWidget::Quote => self.dock_quote && !self.quotes.is_empty(),
-                DockWidget::Accessories => self.dock_accessories,
-                DockWidget::Status => self.dock_status,
-                DockWidget::Unknown => false,
-            };
-            on && has_content(widget)
-        });
-        order
-    }
     /// The tile the user chose for the Dock item `id`, if any.
     pub fn icon_plate(&self, id: &str) -> Option<IconPlate> {
         self.icon_tile_colors
@@ -493,21 +350,6 @@ impl Config {
             .menu_bar_clock_target
             .map(|target| target.trim().to_owned())
             .filter(|target| !target.is_empty());
-        self.quotes = self
-            .quotes
-            .iter()
-            .map(|quote| {
-                let line = quote.replace(char::is_control, " ");
-                let kept: String = line.trim().chars().take(MAX_QUOTE_CHARS).collect();
-                kept.trim_end().to_owned()
-            })
-            .filter(|quote| !quote.is_empty())
-            .take(MAX_QUOTES)
-            .collect();
-        self.menu_bar_music_folder = self
-            .menu_bar_music_folder
-            .map(|folder| folder.trim().to_owned())
-            .filter(|folder| !folder.is_empty());
         self.menu_bar_icon_file = self
             .menu_bar_icon_file
             .map(|file| file.trim().to_owned())
@@ -623,9 +465,6 @@ impl Default for Config {
             dock_auto_hide_speed: DockAutoHideSpeed::Fast,
             show_start: true,
             start_on_pointer_display: false,
-            show_trash: true,
-            show_downloads: true,
-            pin_explorer: true,
             magnified_size: 77,
             genie: true,
             genie_speed: GenieSpeed::Fast,
@@ -637,34 +476,15 @@ impl Default for Config {
             menu_bar: true,
             menu_bar_auto_hide: false,
             menu_bar_smart_hide: false,
-            menu_bar_music: true,
-            menu_bar_music_visualizer: true,
-            menu_bar_local_music: true,
-            menu_bar_music_folder: None,
-            menu_bar_island_style: IslandStyle::Notch,
-            menu_bar_island_hover_expand: false,
             menu_bar_notifications: true,
             menu_bar_system_monitor: false,
             menu_bar_all_displays: true,
             menu_bar_dim_inactive: false,
             menu_bar_window_tint: false,
-            menu_bar_island: true,
-            menu_bar_island_position: IslandPosition::Auto,
-            menu_bar_player_style: PlayerStyle::Classic,
             menu_bar_icon_size: 15,
             menu_bar_icon_spacing: 16,
             menu_bar_clock_format: ClockFormat::Full,
             menu_bar_clock_size: 13,
-            menu_bar_quote: false,
-            quotes: Vec::new(),
-            quote_change: QuoteChange::Never,
-            quote_offset: 0,
-            menu_bar_island_merged: true,
-            menu_bar_island_cover_tint: false,
-            menu_bar_island_dark_popups: true,
-            menu_bar_island_ai_notices: true,
-            menu_bar_island_ai_notices_sound: false,
-            menu_bar_shelf: false,
             menu_bar_clock_target: None,
             menu_bar_circle: true,
             menu_bar_circle_menu: true,
@@ -672,14 +492,6 @@ impl Default for Config {
             menu_bar_icon: MenuBarIcon::Windows,
             menu_bar_icon_file: None,
             accessory_battery: false,
-            dock_clock: false,
-            dock_music: false,
-            dock_system_monitor: false,
-            dock_shelf: false,
-            dock_quote: false,
-            dock_accessories: false,
-            dock_status: false,
-            dock_widget_order: DockWidget::ALL.to_vec(),
             menu_bar_tray_order: Vec::new(),
             show_indicators: true,
             show_recents: true,
@@ -694,7 +506,6 @@ impl Default for Config {
             mascot_design: None,
             mascot_designs: Vec::new(),
             mascot_always_visible: true,
-            mascot_break_reminder: false,
             language: Language::Auto,
             appearance: Appearance::Auto,
             menu_bar_appearance: None,

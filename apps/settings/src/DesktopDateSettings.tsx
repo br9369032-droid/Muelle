@@ -281,15 +281,15 @@ export function DesktopDateSettings({
               />
             </Row>
           </Card>
-          <Card title={t.islandPosition}>
+          <Card title={t.desktopDateAlign}>
             <Row label={t.dateAlign} hint={t.dateAlignHint}>
               <Segmented<DesktopDate["align"]>
                 label={t.dateAlign}
                 value={date.align}
                 options={[
-                  { value: "left", label: t.islandPositionLeft },
-                  { value: "center", label: t.islandPositionCenter },
-                  { value: "right", label: t.islandPositionRight },
+                  { value: "left", label: t.desktopDateAlignLeft },
+                  { value: "center", label: t.desktopDateAlignCenter },
+                  { value: "right", label: t.desktopDateAlignRight },
                 ]}
                 onChange={(align) => set({ align })}
               />

@@ -1,16 +1,16 @@
-//! The mascot: Claude's crab, a tabby cat, a fox, a capybara, a mochi or a
-//! chibi girl or Santa, in pixel art. All share the same event acts and optional quiet
+//! The mascot: a tabby cat, a fox, a capybara, a mochi, a chibi girl or
+//! Santa, in pixel art. All share the same event acts and optional quiet
 //! companion choreography (see `companion`).
 //!
 //! Cost: nothing while it is away. An act creates a small click-through
 //! window, hands the whole choreography to the compositor as keyframe
 //! animations (the body slides smoothly, the legs step at 8 fps, as pixel
 //! art does) and is destroyed when it ends. The dock only checks, every
-//! 50 ms of those few seconds, whether the pointer is on the crab, so it can
+//! 50 ms of those few seconds, whether the pointer is on the mascot, so it can
 //! react.
 //!
 //! This file plays an event act (`Mascot`). What it draws comes from `art`,
-//! the shared renderer, and one file per character (`crab`, `cat`, `fox`,
+//! the shared renderer, and one file per character (`cat`, `fox`,
 //! `capybara`, `mochi`, `girl`, `santa`, and `custom`, the user's own); what it plays, from `script`; where,
 //! from `placement`. The quiet companion and its acts live in `companion`,
 //! `workout` and `groove`.
@@ -23,8 +23,6 @@ mod capybara;
 mod cat;
 #[path = "mascot/companion.rs"]
 pub mod companion;
-#[path = "mascot/crab.rs"]
-mod crab;
 #[path = "mascot/custom.rs"]
 pub(crate) mod custom;
 #[path = "mascot/desk.rs"]
@@ -82,7 +80,7 @@ pub use art::Face;
 /// The fitness preview's exporter draws with the production sprites.
 #[cfg(test)]
 pub(crate) use art::workout_image;
-use art::{Emote, emote_image, pose_image, pose_image_sized};
+use art::{Emote, emote_image, pose_image};
 pub use placement::Place;
 use placement::Turn;
 pub use script::Act;
@@ -97,12 +95,12 @@ pub struct Mascot {
     poke_heart: SpriteVisual,
     script: Script,
     started: Instant,
-    /// The window's top-left corner on screen, and the crab's size.
+    /// The window's top-left corner on screen, and the sprite's size.
     origin: POINT,
     /// How the upright scene sits in the window.
     turn: Turn,
-    crab: (f32, f32),
-    crab_top: f32,
+    sprite: (f32, f32),
+    sprite_top: f32,
     cell: f32,
     last_poke: Option<Instant>,
 }
@@ -130,12 +128,12 @@ impl Mascot {
         let placement::Geometry {
             rect,
             turn,
-            crab,
-            crab_top,
+            sprite,
+            sprite_top,
             cell,
             ..
         } = placement::Geometry::new(character, place, scale);
-        let script = Script::new(act, turn.width, crab.0);
+        let script = Script::new(act, turn.width, sprite.0);
 
         let hwnd = create_window(rect, None, place)?;
         let built = || -> Result<(DesktopWindowTarget, ContainerVisual, SpriteVisual)> {
@@ -146,7 +144,7 @@ impl Mascot {
                     .CreateDesktopWindowTarget(hwnd, true)?
             };
             let (root, reaction, poke_heart) =
-                choreograph(gfx, character, &script, crab, crab_top, cell)?;
+                choreograph(gfx, character, &script, sprite, sprite_top, cell)?;
             if let Some(matrix) = turn.matrix() {
                 root.SetTransformMatrix(matrix)?;
             }
@@ -179,19 +177,19 @@ impl Mascot {
                 y: rect.top,
             },
             turn,
-            crab,
-            crab_top,
+            sprite,
+            sprite_top,
             cell,
             last_poke: None,
         })
     }
 
-    /// `true` once the act is over and the crab can go.
+    /// `true` once the act is over and the sprite can go.
     pub fn finished(&self) -> bool {
         self.started.elapsed() >= Duration::from_secs_f32(self.script.seconds)
     }
 
-    /// The pointer at `point`: if it is on the crab, a hop and a heart.
+    /// The pointer at `point`: if it is on the sprite, a hop and a heart.
     pub fn poke(&mut self, gfx: &Gfx, point: POINT) {
         let t = self.started.elapsed().as_secs_f32();
         // Not while popping in or out.
@@ -206,15 +204,15 @@ impl Mascot {
         }
         // Compared in the upright scene, whichever way the window holds it.
         let left = self.script.x_at(t);
-        let top = self.crab_top;
+        let top = self.sprite_top;
         let (x, y) = self.turn.to_scene(
             (point.x - self.origin.x) as f32,
             (point.y - self.origin.y) as f32,
         );
         if x < left
-            || x >= left + self.crab.0
+            || x >= left + self.sprite.0
             || y < top - 3.0 * self.cell
-            || y >= top + self.crab.1
+            || y >= top + self.sprite.1
         {
             return;
         }
@@ -224,7 +222,7 @@ impl Mascot {
             &self.reaction,
             &self.poke_heart,
             self.cell,
-            self.crab_top,
+            self.sprite_top,
         );
     }
 }
@@ -250,8 +248,8 @@ fn choreograph(
     gfx: &Gfx,
     character: Character,
     script: &Script,
-    crab: (f32, f32),
-    crab_top: f32,
+    sprite: (f32, f32),
+    sprite_top: f32,
     cell: f32,
 ) -> Result<(ContainerVisual, ContainerVisual, SpriteVisual)> {
     let c = &gfx.compositor;
@@ -269,7 +267,7 @@ fn choreograph(
     let root = c.CreateContainerVisual()?;
     root.SetRelativeSizeAdjustment(Vector2::new(1.0, 1.0))?;
     let path = c.CreateContainerVisual()?;
-    path.SetSize(Vector2::new(crab.0, crab_top + crab.1))?;
+    path.SetSize(Vector2::new(sprite.0, sprite_top + sprite.1))?;
     root.Children()?.InsertAtTop(&path)?;
 
     // The walk: the left edge along the path, linear between its points.
@@ -286,17 +284,17 @@ fn choreograph(
 
     // Hops, trembling, and the pop in and out (scale from the feet).
     let hop = c.CreateContainerVisual()?;
-    hop.SetSize(Vector2::new(crab.0, crab.1))?;
-    hop.SetOffset(Vector3::new(0.0, crab_top, 0.0))?;
-    hop.SetCenterPoint(Vector3::new(crab.0 / 2.0, crab.1, 0.0))?;
+    hop.SetSize(Vector2::new(sprite.0, sprite.1))?;
+    hop.SetOffset(Vector3::new(0.0, sprite_top, 0.0))?;
+    hop.SetCenterPoint(Vector3::new(sprite.0 / 2.0, sprite.1, 0.0))?;
     path.Children()?.InsertAtTop(&hop)?;
 
     let lift = c.CreateVector3KeyFrameAnimation()?;
     lift.SetDuration(duration)?;
-    lift.InsertKeyFrame(0.0, Vector3::new(0.0, crab_top, 0.0))?;
+    lift.InsertKeyFrame(0.0, Vector3::new(0.0, sprite_top, 0.0))?;
     for &(start, height) in &script.hops {
-        let up = Vector3::new(0.0, crab_top - height * cell, 0.0);
-        let down = Vector3::new(0.0, crab_top, 0.0);
+        let up = Vector3::new(0.0, sprite_top - height * cell, 0.0);
+        let down = Vector3::new(0.0, sprite_top, 0.0);
         lift.InsertKeyFrameWithEasingFunction(at(start), down, &linear)?;
         lift.InsertKeyFrameWithEasingFunction(at(start + HOP * 0.45), up, &out)?;
         lift.InsertKeyFrameWithEasingFunction(at(start + HOP), down, &linear)?;
@@ -305,23 +303,23 @@ fn choreograph(
         // A cell either way, twelve times a second.
         let mut t = from;
         let mut side = 1.0;
-        lift.InsertKeyFrameWithEasingFunction(at(from), Vector3::new(0.0, crab_top, 0.0), &linear)?;
+        lift.InsertKeyFrameWithEasingFunction(at(from), Vector3::new(0.0, sprite_top, 0.0), &linear)?;
         while t < to {
             t += 1.0 / 12.0;
             lift.InsertKeyFrameWithEasingFunction(
                 at(t),
-                Vector3::new(side * cell * 0.5, crab_top, 0.0),
+                Vector3::new(side * cell * 0.5, sprite_top, 0.0),
                 &linear,
             )?;
             side = -side;
         }
         lift.InsertKeyFrameWithEasingFunction(
             at(t + 0.05),
-            Vector3::new(0.0, crab_top, 0.0),
+            Vector3::new(0.0, sprite_top, 0.0),
             &linear,
         )?;
     }
-    lift.InsertKeyFrame(1.0, Vector3::new(0.0, crab_top, 0.0))?;
+    lift.InsertKeyFrame(1.0, Vector3::new(0.0, sprite_top, 0.0))?;
     hop.StartAnimation(h!("Offset"), &lift)?;
 
     let pop = c.CreateVector3KeyFrameAnimation()?;
@@ -351,8 +349,8 @@ fn choreograph(
     // Pointer reactions have their own transform, so they cannot replace the
     // act's entry/exit Scale animation or leave the mascot visible at the end.
     let reaction = c.CreateContainerVisual()?;
-    reaction.SetSize(Vector2::new(crab.0, crab.1))?;
-    reaction.SetCenterPoint(Vector3::new(crab.0 / 2.0, crab.1, 0.0))?;
+    reaction.SetSize(Vector2::new(sprite.0, sprite.1))?;
+    reaction.SetCenterPoint(Vector3::new(sprite.0 / 2.0, sprite.1, 0.0))?;
     hop.Children()?.InsertAtTop(&reaction)?;
     let poses_layer = reaction.Children()?;
     for pose in &poses {
@@ -382,13 +380,13 @@ fn choreograph(
     if let Some((emote, from, to)) = script.emote {
         let sprite = sprite(gfx, &emote_image(emote, cell_px))?;
         let size = sprite.Size()?;
-        let x = (crab.0 - size.X) / 2.0
+        let x = (sprite.0 - size.X) / 2.0
             + if emote == Emote::Sleep {
                 4.0 * cell
             } else {
                 0.0
             };
-        let start = crab_top - size.Y - cell;
+        let start = sprite_top - size.Y - cell;
         sprite.SetOffset(Vector3::new(x, start, 0.0))?;
         path.Children()?.InsertAtTop(&sprite)?;
         let rise = c.CreateVector3KeyFrameAnimation()?;
@@ -425,7 +423,7 @@ fn react(
     reaction: &ContainerVisual,
     heart: &SpriteVisual,
     cell: f32,
-    crab_top: f32,
+    sprite_top: f32,
 ) -> Result<()> {
     let c = &gfx.compositor;
     let duration = TimeSpan {
@@ -446,7 +444,7 @@ fn react(
     let size = heart.Size()?;
     let hop_size = reaction.Size()?;
     let x = (hop_size.X - size.X) / 2.0;
-    let start = crab_top - size.Y - cell;
+    let start = sprite_top - size.Y - cell;
     let rise = c.CreateVector3KeyFrameAnimation()?;
     rise.SetDuration(duration)?;
     rise.InsertKeyFrame(0.0, Vector3::new(x, start, 0.0))?;
@@ -505,7 +503,7 @@ fn create_window(rect: RECT, owner: Option<HWND>, place: Place) -> Result<HWND> 
                 ..Default::default()
             });
         });
-        // Click-through: the crab never takes a click from what is under it.
+        // Click-through: the sprite never takes a click from what is under it.
         let hwnd = CreateWindowExW(
             WS_EX_LAYERED
                 | WS_EX_TRANSPARENT

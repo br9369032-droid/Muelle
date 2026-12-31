@@ -14,7 +14,6 @@ use muelle_shell::{
     power, power_mode,
     recycle_bin::BinWatch,
     status,
-    system::downloads_folder,
     taskbar,
     tracker::{self, WindowTracker},
 };
@@ -241,8 +240,6 @@ pub fn run() -> Result<()> {
     // `main`); OLE adds drag and drop on top of it and is released at the end.
     unsafe { OleInitialize(None).context("inicio: inicializar OLE")? };
     power_mode::restore_saver();
-    // Copies left on the shelf by a dock that did not quit cleanly.
-    crate::shelf::reset();
 
     unsafe {
         let instance = GetModuleHandleW(None)?;
@@ -322,7 +319,6 @@ pub fn run() -> Result<()> {
             last_rects: HashMap::new(),
             entries: Vec::new(),
             icons: Visuals::new(input, ASSETS_READY)?,
-            downloads: downloads_folder(),
             bin_full: false,
             bin_watch: BinWatch::register(input, BIN_CHANGED),
             _saver_watch: power::SaverWatch::new(input.0 as isize),
@@ -392,20 +388,9 @@ pub fn run() -> Result<()> {
             win_key: None,
             mascot: None,
             companion: super::companion::State::default(),
-            cards_locked: false,
-            cards_sleeping: false,
-            drawings_dirty: std::cell::Cell::new(false),
-            clock: super::clock::State::default(),
-            dock_media: super::dock_media::State::default(),
-            dock_shelf: super::dock_shelf::State::default(),
-            dock_quote: super::dock_quote::State::default(),
-            dock_accessories: super::dock_accessories::State::default(),
             focus: None,
             dock_moments: super::dock_moments::State::default(),
             postcards: super::postcards::State::default(),
-            popup_screen: None,
-            dock_monitor: super::dock_monitor::State::default(),
-            dock_status: super::dock_status::State::default(),
             // Initial registration notifications establish the baseline after
             // the queue starts, without playing a startup charging/saver act.
             power_seen: None,
@@ -535,7 +520,6 @@ pub fn run() -> Result<()> {
 
         app.schedule_backdrop_recovery();
         crate::search_worker::launch(app.config.search.enabled);
-        app.sync_break_timer();
         app.sync_taskband();
         app.sync_desktop_corner();
         // The day's greeting, or a new version's celebration; and again
@@ -595,8 +579,6 @@ pub fn run() -> Result<()> {
         })
     });
     APP.set(None);
-    // The shelf empties when the dock quits.
-    crate::shelf::clear();
     // SAFETY: Balances `OleInitialize` above, on the same thread.
     unsafe { OleUninitialize() };
     // Wait for taskbar takeover to finish before restoring it.

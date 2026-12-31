@@ -13,39 +13,36 @@ use muelle_core::{
 };
 use muelle_shell::{
     appbar::Edge,
-    power, recycle_bin,
+    power,
     system::{animations_enabled, primary_monitor},
 };
 use windows::Win32::{
     Foundation::{HWND, RECT},
     UI::WindowsAndMessaging::{
-        BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, HWND_TOPMOST, KillTimer,
-        SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+        BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, HWND_TOPMOST,
+        SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
         SetTimer,
     },
 };
 
 use crate::scene::{Drag, Frame, Scene, SceneInput, SlotContent, Theme};
 use crate::thumbnails::Corners;
-use crate::weather::{Sizes, reserve_cards};
 
 use super::{
-    App, BADGE_CORNER, BOUNCE_HEIGHT, ENTER_HALO, Entry, FLOAT_MARGIN, HIDE_DELAY_MS, HIDE_TIMER,
+    App, BADGE_CORNER, BOUNCE_HEIGHT, ENTER_HALO, Entry, FLOAT_MARGIN,
     LABEL_ROOM, LEAVE_HALO, RANGE_IN_ICONS, REORDER_DURATION, REVEAL_STRIP, ReorderMotion, Role,
     SHADOW_ROOM, SIDE_LABEL_MAX, START_ID, Stage, StageKey, TRIM_DELAY_MS, TRIM_TIMER, place,
     window_id, window_of,
 };
 
 /// Places the Dock's own windows in one atomic `DeferWindowPos` commit, ordered
-/// strictly top-to-bottom (`corner > cards > input > visual`) so `visual` never
-/// momentarily covers a card between separate calls.
+/// strictly top-to-bottom (`corner > input > visual`).
 fn place_dock_stack_atomically(
     visual: HWND,
     visual_zone: &RECT,
     input: HWND,
     input_zone: &RECT,
     visible: bool,
-    cards_top_down: &[HWND],
     corner: Option<(HWND, RECT)>,
 ) -> Result<()> {
     if !visible {
@@ -78,7 +75,7 @@ fn place_dock_stack_atomically(
         return Ok(());
     }
 
-    let count = 2 + cards_top_down.len() as i32 + i32::from(corner.is_some());
+    let count = 2 + i32::from(corner.is_some());
     // SAFETY: Every HWND in the batch is owned by this UI thread.
     unsafe {
         let mut hdwp = BeginDeferWindowPos(count)?;
@@ -95,19 +92,6 @@ fn place_dock_stack_atomically(
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             )?;
             after = corner_hwnd;
-        }
-        for &card_hwnd in cards_top_down {
-            hdwp = DeferWindowPos(
-                hdwp,
-                card_hwnd,
-                Some(after),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
-            )?;
-            after = card_hwnd;
         }
         hdwp = DeferWindowPos(
             hdwp,
@@ -187,22 +171,16 @@ fn pointed_at(entries: &[Entry], state: &Magnified, stage: &Stage, cursor: f32) 
         .or_else(|| separator_at(entries, &state.rects, cursor, stage.gap))
 }
 
-/// The Dock's layout with its cards, in `available` pixels along the screen:
-/// the metrics it ends up with and how long its cards are.
+/// The Dock's layout in `available` pixels along the screen: the metrics it
+/// ends up with and the layout itself.
 pub(super) fn fitted_layout(
     key: &StageKey,
     mut metrics: Metrics,
     available: f32,
-) -> (Metrics, Sizes, Layout) {
+) -> (Metrics, Layout) {
     let kinds: Vec<ItemKind> = key.entries.iter().map(|entry| entry.kind).collect();
     let vertical = key.edge.is_vertical();
-    let make_layout = |metrics: &Metrics, sizes| {
-        let mut dock = layout(&kinds, metrics);
-        reserve_cards(&mut dock, metrics, key.edge, &key.widgets, sizes);
-        dock
-    };
-    let mut sizes = key.card_sizes;
-    let mut dock = make_layout(&metrics, sizes);
+    let mut dock = layout(&kinds, &metrics);
     // A side dock often fills the height. Magnified, it spreads by up to
     // half its growth past each end, which would put the first icon
     // under the menu bar and the last off screen: room is kept for it.
@@ -216,16 +194,6 @@ pub(super) fn fitted_layout(
     } else {
         0.0
     };
-    // The cards give way first: shorter, they say almost the same, while
-    // smaller icons are harder to hit. A side Dock has no shorter cards.
-    while !vertical
-        && !key.widgets.is_empty()
-        && dock.width + spread > available
-        && sizes.tight < Sizes::TIGHTEST
-    {
-        sizes.tight += 1;
-        dock = make_layout(&metrics, sizes);
-    }
     if dock.width + spread > available {
         // Keep the roster reachable on a smaller display without changing the
         // user's saved icon size. Indicators stay crisp at display DPI, so
@@ -233,9 +201,9 @@ pub(super) fn fitted_layout(
         let edge_padding = metrics.edge_padding;
         metrics = metrics.scaled(available / (dock.width + spread));
         metrics.edge_padding = edge_padding;
-        dock = make_layout(&metrics, sizes);
+        dock = layout(&kinds, &metrics);
     }
-    (metrics, sizes, dock)
+    (metrics, dock)
 }
 
 impl App {
@@ -251,14 +219,14 @@ impl App {
         }
     }
 
-    /// List of items: apps, recents, Downloads, and recycle bin, separated into
-    /// sections as in macOS. Optionally, pinned apps are also set apart from
-    /// running ones (`Config::separate_pinned`).
+    /// List of items: apps and recents, separated into sections as in macOS.
+    /// Optionally, pinned apps are also set apart from running ones
+    /// (`Config::separate_pinned`).
     pub(super) fn current_entries(&self) -> Vec<Entry> {
         let separator = || Entry {
             kind: ItemKind::Separator,
             id: None,
-            role: Role::Folder,
+            role: Role::Separator,
             running: false,
             members: Vec::new(),
         };
@@ -320,14 +288,6 @@ impl App {
         }
         for folder in &self.config.pinned_folders {
             entries.push(icon(&folder.path, Role::PinnedFolder, false));
-        }
-        if self.config.show_downloads
-            && let Some(downloads) = &self.downloads
-        {
-            entries.push(icon(downloads, Role::Folder, false));
-        }
-        if self.config.show_trash {
-            entries.push(icon(recycle_bin::PARSING_NAME, Role::Trash, false));
         }
         // Hiding fixed items can leave a section empty. Never leave loose dividers.
         let mut previous_separator = true;
@@ -408,8 +368,6 @@ impl App {
             density: self.config.dock_density,
             max_scale: self.config.max_scale(),
             indicators: self.config.show_indicators,
-            widgets: self.shown_widgets(),
-            card_sizes: self.card_sizes(edge),
             tiles: self.icon_tiles(),
             explorer_icon: self.config.explorer_icon,
             start_icon: self.config.start_icon,
@@ -469,11 +427,9 @@ impl App {
             screen_width
         };
         let available = (length_room - 2.0 * px(FLOAT_MARGIN)).max(1.0);
-        let (metrics, sizes, mut dock) = fitted_layout(&key, metrics, available);
+        let (metrics, mut dock) = fitted_layout(&key, metrics, available);
         dock.width = dock.width.round();
-        if key.widgets.is_empty() {
-            dock.elastic_width = dock.width;
-        }
+        dock.elastic_width = dock.width;
         dock.height = dock.height.round();
 
         self.entries = key.entries.clone();
@@ -706,8 +662,6 @@ impl App {
             },
             slide_distance: dock.height + margin + room,
             depth,
-            places: Default::default(),
-            sizes,
             layout: dock,
         };
         self.stage = Some(stage);
@@ -760,20 +714,13 @@ impl App {
             .desktop_corner
             .as_ref()
             .and_then(crate::desktop_corner::DesktopCorner::visible_placement);
-        let cards = if visible {
-            self.card_hwnds_top_down()
-        } else {
-            Vec::new()
-        };
-        // Apply the entire Dock Z-order stack atomically (corner > cards >
-        // input > visual) so `self.visual` never flashes above a card between separate `SetWindowPos` calls (issue #242).
+        // Apply the entire Dock Z-order stack atomically (corner > input > visual).
         if place_dock_stack_atomically(
             self.visual,
             &stage.window_zone,
             self.input,
             input_zone,
             visible,
-            &cards,
             corner,
         )
         .is_ok()
@@ -782,124 +729,10 @@ impl App {
         }
         place(self.visual, &stage.window_zone, visible)?;
         place(self.input, input_zone, visible)?;
-        self.raise_cards();
         if let Some(corner) = &self.desktop_corner {
             corner.raise();
         }
         Ok(())
-    }
-
-    /// Every card at the Dock's end, shown or hidden as things stand now.
-    /// The cards show and hide at the same moments, so they sync together.
-    pub(super) fn sync_cards(&mut self) {
-        self.sync_clock();
-        self.sync_dock_media();
-        self.sync_dock_monitor();
-        self.sync_dock_shelf();
-        self.sync_dock_quote();
-        self.sync_dock_accessories_card();
-        self.sync_dock_status();
-    }
-
-    /// Whether the Dock's cards may show at all, whichever is on.
-    pub(super) fn cards_allowed(&self) -> bool {
-        self.cards_unlocked() && !self.fullscreen && self.slide.value < 1.0
-    }
-
-    /// Whether the session is in use and the Docks are settled.
-    pub(super) fn cards_unlocked(&self) -> bool {
-        !self.cards_locked && !self.cards_sleeping && self.moving_since.is_none()
-    }
-
-    pub(super) fn set_cards_locked(&mut self, locked: bool) {
-        self.cards_locked = locked;
-        self.sync_cards();
-    }
-
-    pub(super) fn set_cards_suspended(&mut self, sleeping: bool) {
-        self.cards_sleeping = sleeping;
-        if sleeping {
-            self.sync_cards();
-            self.sync_clock();
-        }
-    }
-
-    /// Wake, unlock and system time changes recover the Dock clock, the
-    /// focus session and the phrase card.
-    pub(super) fn cards_resumed(&mut self) -> Result<()> {
-        self.clock_resumed();
-        self.focus_tick()?;
-        self.dock_quote_tick()?;
-        self.sync_cards();
-        Ok(())
-    }
-
-    /// A card's drawings were released: flush them on the idle trim.
-    pub(super) fn queue_graphics_trim(&self) {
-        if !self.drawings_dirty.replace(true) {
-            self.schedule_trim();
-        }
-    }
-
-    pub(super) fn flush_drawings(&self) -> Result<()> {
-        if self.drawings_dirty.replace(false) {
-            self.gfx.flush_released_drawings()?;
-        }
-        Ok(())
-    }
-
-    /// The pointer entered or left one of the Dock's cards.
-    pub(super) fn card_hover(&mut self, entered: bool) -> Result<()> {
-        // Reordering, OLE drag and Alt+Tab keep their own hover controller.
-        if self.drag.is_some() || self.drag_over || self.switching {
-            return Ok(());
-        }
-        if entered
-            && (self.hovering
-                || self.pointed
-                || self.amount.target != 0.0
-                || self.slide.target != 0.0
-                || self.preview.is_some())
-        {
-            // The card can intercept input while the Dock is still sliding.
-            // Finish revealing it and transfer the hold without a hide pulse.
-            self.hovering = false;
-            self.pointed = false;
-            self.hovered = None;
-            self.amount.target = 0.0;
-            self.slide.target = 0.0;
-            self.last_frame = Instant::now();
-            self.close_preview();
-            self.place_windows()?;
-            self.render()?;
-        }
-        if entered {
-            // Closing an app preview can arm this timer: cancel it after
-            // the transfer, with the card hold already established.
-            // SAFETY: Our own window, on its thread.
-            unsafe {
-                let _ = KillTimer(Some(self.input), HIDE_TIMER);
-            }
-        }
-        if !entered && self.config.hides_automatically() {
-            // SAFETY: Our own window, on its thread.
-            unsafe {
-                SetTimer(Some(self.input), HIDE_TIMER, HIDE_DELAY_MS, None);
-            }
-        }
-        Ok(())
-    }
-
-    /// A menu closed: re-arm every card's pointer-leave tracking.
-    pub(super) fn cards_after_menu(&mut self, pointer: HWND) {
-        self.clock_after_menu(pointer);
-        self.dock_media_after_menu(pointer);
-        self.dock_monitor_after_menu(pointer);
-        self.dock_shelf_after_menu(pointer);
-        self.dock_quote_after_menu(pointer);
-        self.dock_accessories_after_menu(pointer);
-        self.mirror_cards_after_menu(pointer);
-        self.dock_status_after_menu(pointer);
     }
 
     pub(super) fn schedule_trim(&self) {
@@ -909,9 +742,9 @@ impl App {
 
     pub(super) fn trim_if_idle(&self) {
         if !self.hovering && !self.is_animating() {
-            if let Err(error) = self.flush_drawings() {
+            if let Err(error) = self.gfx.flush_released_drawings() {
                 crate::recovery::graphics_error(&error);
-                muelle_shell::log::line(&format!("liberación gráfica de las tarjetas: {error:#}"));
+                muelle_shell::log::line(&format!("liberación gráfica: {error:#}"));
             }
             muelle_shell::screen::release_capture_cache();
             power::trim_memory();
@@ -922,7 +755,6 @@ impl App {
         self.sync_companion();
         let on_screen = self.dock_on_screen();
         let Some(stage) = &mut self.stage else {
-            self.sync_cards();
             return Ok(());
         };
         let mut state = magnify(
@@ -1014,8 +846,6 @@ impl App {
             && stage.reorder.is_none()
             && drag.is_none();
         let slide = self.slide.value * stage.slide_distance;
-        let places = super::clock::card_places(stage, self.clock.drag.as_ref(), state.right, slide);
-        stage.places = places;
         stage.scene.apply(&Frame {
             state: &state,
             hovered: self.hovered.filter(|&index| {
@@ -1056,7 +886,6 @@ impl App {
                 self.thumbnails.place(hwnd, slot, corners, opacity);
             }
         }
-        self.sync_cards();
         self.render_dock_mirrors()?;
         Ok(())
     }
@@ -1084,7 +913,7 @@ mod placement_tests {
     use super::*;
 
     #[test]
-    fn dock_stack_keeps_cards_above_input_and_visual_atomically() -> Result<()> {
+    fn dock_stack_keeps_input_above_visual_atomically() -> Result<()> {
         use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -1110,7 +939,7 @@ mod placement_tests {
             bottom: -31_999,
         };
         // SAFETY: Test-local off-screen 1x1 topmost windows destroyed before returning.
-        let (visual, input, media, clock) = unsafe {
+        let (visual, input, above, top) = unsafe {
             let instance = GetModuleHandleW(None)?;
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(proc),
@@ -1143,7 +972,7 @@ mod placement_tests {
         };
 
         let placed =
-            place_dock_stack_atomically(visual, &rect, input, &rect, true, &[clock, media], None);
+            place_dock_stack_atomically(visual, &rect, input, &rect, true, Some((top, rect)));
 
         let order = {
             struct Collector {
@@ -1158,7 +987,7 @@ mod placement_tests {
                 true.into()
             }
             let mut state = Collector {
-                targets: [clock, media, input, visual],
+                targets: [top, above, input, visual],
                 seen: Vec::with_capacity(4),
             };
             unsafe {
@@ -1168,14 +997,14 @@ mod placement_tests {
         };
 
         unsafe {
-            let _ = DestroyWindow(clock);
-            let _ = DestroyWindow(media);
+            let _ = DestroyWindow(top);
+            let _ = DestroyWindow(above);
             let _ = DestroyWindow(input);
             let _ = DestroyWindow(visual);
         }
 
         placed?;
-        assert_eq!(order, vec![clock, media, input, visual]);
+        assert_eq!(order, vec![top, input, visual]);
         Ok(())
     }
 
@@ -1250,7 +1079,7 @@ mod separator_tests {
     #[test]
     fn only_the_users_separators_are_aimed_at_and_the_room_around_them_counts() {
         let entries = [
-            entry(ItemKind::Separator, Role::Folder, None),
+            entry(ItemKind::Separator, Role::Separator, None),
             entry(
                 ItemKind::Separator,
                 Role::Separator,

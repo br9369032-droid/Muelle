@@ -93,7 +93,6 @@ impl Fixture {
             last_rects: HashMap::new(),
             entries: Vec::new(),
             icons: Visuals::new(visual, ASSETS_READY)?,
-            downloads: None,
             bin_full: false,
             bin_watch: None,
             _saver_watch: power::SaverWatch::new(input.0 as isize),
@@ -161,20 +160,9 @@ impl Fixture {
             win_key: None,
             mascot: None,
             companion: super::super::companion::State::default(),
-            cards_locked: false,
-            cards_sleeping: false,
-            drawings_dirty: std::cell::Cell::new(false),
-            clock: super::super::clock::State::default(),
-            dock_media: super::super::dock_media::State::default(),
-            dock_monitor: super::super::dock_monitor::State::default(),
-            dock_status: super::super::dock_status::State::default(),
-            dock_shelf: super::super::dock_shelf::State::default(),
-            dock_quote: super::super::dock_quote::State::default(),
-            dock_accessories: super::super::dock_accessories::State::default(),
             focus: None,
             dock_moments: super::super::dock_moments::State::default(),
             postcards: super::super::postcards::State::default(),
-            popup_screen: None,
             // Initial registration notifications establish the baseline after
             // the queue starts, without playing a startup charging/saver act.
             power_seen: None,
@@ -269,9 +257,6 @@ fn native_settings_size_preview_applies_every_step_without_starting_other_servic
     app.config.menu_bar = false;
     app.config.mascot = false;
     app.config.magnification = false;
-    app.config.show_downloads = false;
-    app.config.show_trash = false;
-    app.config.pin_explorer = false;
     let started = Instant::now();
     for size in (24..=96).step_by(4).chain((24..96).step_by(4).rev()) {
         let next = Config {
@@ -599,9 +584,6 @@ fn quiet_dock(app: &mut App) {
     app.fullscreen = true;
     app.config.menu_bar = false;
     app.config.mascot = false;
-    app.config.show_downloads = false;
-    app.config.show_trash = false;
-    app.config.pin_explorer = false;
 }
 
 #[test]
@@ -661,7 +643,6 @@ fn native_a_clicked_start_opens_beside_the_dock_at_rest_not_the_magnified_icon()
 
     // A bottom dock without a Start icon still yields the same rested clearance y (#293).
     app.config.show_start = false;
-    app.config.show_trash = true;
     app.refresh()?;
     let stage = app.stage.as_ref().context("a dock without Start")?;
     let without_start = app
@@ -759,92 +740,6 @@ fn flyouts_keep_the_dock_as_it_was_and_the_desktop_shows_it() {
 }
 
 #[test]
-#[ignore = "Offscreen card input only; no live Dock changes"]
-fn native_card_hover_keeps_the_dock_open_and_disabling_releases_it() -> Result<()> {
-    use crate::{
-        appearance::{Look, Material},
-        weather::{Card, Key, Placement},
-    };
-    use windows::Win32::Foundation::RECT;
-    let _queue = queue()?;
-    let mut fixture = Fixture::new()?;
-    let app = &mut fixture.app;
-    app.config.dock_clock = true;
-    app.config.auto_hide = true;
-    app.config.smart_hide = false;
-    app.slide = Spring::at(0.0, 24.0);
-    let key = Key {
-        placement: Placement {
-            bounds: RECT {
-                left: -32000,
-                top: -32000,
-                right: -31760,
-                bottom: -31942,
-            },
-            compact: false,
-        },
-        screen: RECT {
-            left: -33000,
-            top: -33000,
-            right: -30000,
-            bottom: -30000,
-        },
-        look: Look {
-            material: Material::Standard,
-            light: false,
-            glass: crate::appearance::Glass::Solid,
-        },
-        scale: 1.0,
-        revision: 0,
-        language: muelle_config::Language::En,
-    };
-    let make_card = |gfx: &Gfx| Card::new(gfx, key, &crate::clock::Face::now(false));
-    app.clock.card = Some(make_card(&app.gfx)?);
-    let source = app.clock.card.as_ref().map(Card::hwnd).unwrap_or_default();
-    app.card_event(app.input, 1)?;
-    assert!(
-        !app.clock_holds_open(),
-        "ignore an event from a stale/foreign input window"
-    );
-    app.hovering = true;
-    app.amount.target = 1.0;
-    app.card_event(source, 1)?;
-    assert!(!app.hovering);
-    assert_eq!(
-        app.amount.target, 0.0,
-        "a card stops app magnification without losing its reveal hold"
-    );
-    // This fixture deliberately owns no Stage. Rendering the hover exit must
-    // discard its orphaned card rather than retain an invisible reveal hold.
-    assert!(app.clock.card.is_none());
-    assert!(!app.clock_holds_open());
-    app.clock.card = Some(make_card(&app.gfx)?);
-    let source = app.clock.card.as_ref().map(Card::hwnd).unwrap_or_default();
-    app.card_event(source, 1)?;
-    app.hide_if_unused()?;
-    assert!(app.clock_holds_open());
-    assert_eq!(app.slide.target, 0.0);
-    app.cards_after_menu(source);
-    assert!(
-        app.clock_holds_open(),
-        "restore tracking when a menu releases capture"
-    );
-    app.cards_after_menu(app.input);
-    assert!(
-        !app.clock_holds_open(),
-        "moving to another window must release the card hold"
-    );
-    app.card_event(source, 0)?;
-    app.hide_if_unused()?;
-    assert!(!app.clock_holds_open());
-    assert_eq!(app.slide.target, 1.0);
-    app.sync_cards();
-    assert!(app.clock.card.is_none());
-    assert!(!app.clock_holds_open());
-    Ok(())
-}
-
-#[test]
 fn an_app_on_another_display_hides_the_intelligent_dock() {
     use super::{app_overlap, smart_covered};
     use windows::Win32::Foundation::RECT;
@@ -899,7 +794,6 @@ fn bin_keeps_scene_when_contents_change() -> Result<()> {
     let mut fixture = Fixture::new()?;
     let app = &mut fixture.app;
     quiet_dock(app);
-    app.config.show_trash = true;
     app.refresh()?;
     let mut replaced = 0;
     for _ in 0..20 {

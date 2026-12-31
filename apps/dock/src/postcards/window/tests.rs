@@ -108,7 +108,6 @@ fn native_postcards_open_turn_and_release_their_windows() -> Result<()> {
         toward: Toward::Up,
     };
     let characters = [
-        MascotCharacter::Crab,
         MascotCharacter::Cat,
         MascotCharacter::Fox,
         MascotCharacter::Capybara,

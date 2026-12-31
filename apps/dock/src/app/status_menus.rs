@@ -8,13 +8,12 @@ use muelle_shell::{
 };
 use windows::Win32::Foundation::POINT;
 
-use super::{App, dock_quote::QUOTE, events::with_app_value, lifecycle::main_window, with_app};
+use super::{App, lifecycle::main_window, with_app};
 use crate::{
     gfx::Gfx,
     menu::{self, MenuItem},
     menubar::StatusMenu,
-    quote::Quotes,
-    shell_work::{self, Action as ShellAction, SettingsPage},
+    shell_work::{self, Action as ShellAction},
     strings,
 };
 
@@ -47,19 +46,7 @@ pub(super) fn show(
     kind: StatusMenu,
     placement: menu::Placement,
 ) {
-    let mut quotes = Quotes::default();
     let (items, outputs, inputs) = match kind {
-        StatusMenu::Quotes => {
-            let focus = with_app_value("frases de la barra", |app| {
-                quotes = Quotes::new(&app.config);
-                Ok(app.focus.is_some().then(|| app.focus_items()))
-            });
-            (
-                focus.unwrap_or_else(|| super::dock_quote::menu_items(&quotes)),
-                Vec::new(),
-                Vec::new(),
-            )
-        }
         StatusMenu::Sound => {
             let outputs = audio_devices::devices(Flow::Output);
             let inputs = audio_devices::devices(Flow::Input);
@@ -95,22 +82,7 @@ pub(super) fn show(
             .map(|device| device.id.clone())
     };
     match command {
-        SETTINGS if kind == StatusMenu::Quotes => {
-            let page = ShellAction::Settings {
-                page: SettingsPage::MenuBar,
-                point: (anchor.x, anchor.y),
-            };
-            if let Err(error) = shell_work::dispatch(page) {
-                eprintln!("muelle: operación no iniciada: {error:#}");
-            }
-        }
         SETTINGS => open(kind),
-        command if kind == StatusMenu::Quotes && super::focus::is_command(command) => {
-            with_app("concentración", |app| app.focus_command(command))
-        }
-        command if command >= QUOTE => {
-            with_app("cambiar la frase", |app| app.choose_quote(&quotes, command))
-        }
         MIXER => open_page("ms-settings:apps-volume"),
         SAVER => {
             let Some(saver) = power_mode::saver() else {
@@ -149,8 +121,6 @@ fn open(kind: StatusMenu) {
     open_page(match kind {
         StatusMenu::Sound => "ms-settings:sound",
         StatusMenu::Power => "ms-settings:powersleep",
-        // Its settings are Muelle's own.
-        StatusMenu::Quotes => return,
     });
 }
 

@@ -189,11 +189,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "PS: Ich bin den ganzen Weg seitwärts gelaufen.",
-            "PS: Schere, Stein, Papier? Ich nehme immer Schere.",
-        ],
-        [
+                [
             "PS: Ich habe dich nicht vermisst. Na ja, etwas.",
             "PS: Etwas ist vom Tisch gefallen. Aus Versehen.",
         ],

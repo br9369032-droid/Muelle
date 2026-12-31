@@ -153,7 +153,7 @@ impl App {
             gfx: self.gfx.clone(),
             target: MenuTarget::Entry {
                 id: path,
-                role: Role::Folder,
+                role: Role::App,
                 windows: Vec::new(),
                 end_task: None,
                 jump: Vec::new(),

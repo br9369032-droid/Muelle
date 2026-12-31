@@ -113,7 +113,7 @@ pub(super) fn rects_overlap(a: RECT, b: RECT) -> bool {
 impl App {
     pub(super) fn hide_if_unused(&mut self) -> Result<()> {
         // The other displays' Docks decide alone: what holds this one out
-        // (a menu, a drag, a card) does not hold them.
+        // (a menu, a drag) does not hold them.
         self.hide_unused_dock_mirrors();
         // One decision for timer, settings and overlap changes. Automatic
         // hiding wins; intelligent hiding matters only in its absence.
@@ -138,13 +138,6 @@ impl App {
         }
         if hidden
             && (self.mascot.is_some()
-                || self.clock_holds_open()
-                || self.dock_media_holds_open()
-                || self.dock_monitor_holds_open()
-                || self.dock_shelf_holds_open()
-                || self.dock_quote.hovering
-                || self.dock_accessories.hovering
-                || self.dock_status_holds_open()
                 || self.menu_open
                 || self.start_open
                 || self.press.is_some()
@@ -197,7 +190,6 @@ impl App {
             Vec::new()
         };
         let menus = self.menu_open || self.start_open;
-        let (popup_open, popup_screen) = (self.card_popup_open(), self.popup_screen);
         let omega = self.config.dock_auto_hide_speed.omega();
         let mut changed = false;
         for mirror in &mut self.dock_mirrors {
@@ -221,10 +213,7 @@ impl App {
                 auto_hide,
                 smart_hide,
                 covered,
-                mirror.hovering
-                    || mirror.card_hover
-                    || menus
-                    || (popup_open && popup_screen == Some(mirror.screen)),
+                mirror.hovering || menus,
             );
             mirror.slide.omega = omega;
             let target = if hidden { 1.0 } else { 0.0 };
@@ -472,9 +461,6 @@ impl App {
                 if let Some(bar) = self.menubar.as_mut().and_then(|bar| bar.bar_mut(id)) {
                     bar.edge_rested(&self.gfx, point)?;
                 }
-                if let Some(bar) = &mut self.menubar {
-                    bar.sync_music_meter();
-                }
             }
             Reveal::Ready(EdgeTarget::Dock(screen)) => self.reveal_dock(point, screen)?,
             Reveal::Idle => self.edge_changed()?,
@@ -545,7 +531,6 @@ impl App {
             // dock of the new scale during the move, while it is busy here.
             self.close_preview();
             self.stop_mascot();
-            self.close_card_popups();
             self.dock_display = Some(screen);
             muelle_shell::log::line(&format!(
                 "el dock pasa a la pantalla {},{} {}x{}",
@@ -804,7 +789,6 @@ impl App {
                     muelle_shell::log::line(&format!("barra superior en otra pantalla: {error:#}"));
                 }
             }
-            bar.sync_music_meter();
         }
         self.sync_desktop_icons();
         // Windows sometimes omits the shell event when a full-screen app
@@ -880,7 +864,6 @@ impl App {
             eprintln!("muelle: nombre de la barra superior: {error:#}");
         }
         self.sync_companion();
-        self.sync_cards();
         self.schedule_bar_tint();
         Ok(())
     }

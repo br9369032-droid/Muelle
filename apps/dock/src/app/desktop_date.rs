@@ -126,7 +126,7 @@ impl App {
     /// Another window is in front.
     pub(super) fn settle_desktop_date(&self) {
         if let Some(widget) = &self.desktop_date {
-            widget.settle();
+            widget.settle_soon();
         }
     }
 

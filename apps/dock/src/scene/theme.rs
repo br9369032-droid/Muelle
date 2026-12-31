@@ -225,28 +225,6 @@ impl Theme {
         }
     }
 
-    /// Deep dark obsidian surface matching the Dynamic Island pill, for the
-    /// media and AI usage popups when `menu_bar_island_dark_popups` is enabled.
-    pub(crate) fn for_island_dark(glass: Glass) -> Self {
-        let tint = if glass.is_translucent() {
-            rgba(7, 9, 13, 242)
-        } else {
-            rgba(10, 12, 17, 255)
-        };
-        Self {
-            light: false,
-            glass,
-            tint,
-            lens: false,
-            panel_tint: tint,
-            sheen: 0,
-            rim: [52, 32, 24, 36],
-            separator: rgba(255, 255, 255, 48),
-            shadow: rgba(0, 0, 0, 112),
-            indicator: rgba(255, 255, 255, 215),
-        }
-    }
-
     /// Brushes that fill a surface of this theme, bottom first: what is
     /// behind it (with glass), the tint, and an optional lens coating.
     pub(crate) fn fills(&self, gfx: &Gfx) -> Result<Vec<CompositionBrush>> {

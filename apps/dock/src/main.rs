@@ -16,18 +16,8 @@ mod app;
 mod appearance;
 mod assets;
 mod bluetooth;
-mod claude;
-mod clock;
 mod desktop_corner;
 mod desktop_date;
-mod dock_accessories;
-mod dock_media;
-mod dock_monitor;
-mod dock_notice;
-mod dock_popup;
-mod dock_quote;
-mod dock_shelf;
-mod dock_status;
 mod drop;
 mod edge_watch;
 mod flight;
@@ -41,7 +31,6 @@ mod hang;
 mod holiday;
 mod jump_lists;
 mod mascot;
-mod media;
 mod menu;
 mod menubar;
 mod minimize_hook;
@@ -49,11 +38,9 @@ mod moments;
 mod multi_window_view;
 mod overlays;
 mod postcards;
-mod quote;
 mod recovery;
 mod scene;
 mod search_worker;
-mod shelf;
 mod shell_work;
 mod strings;
 mod thumbnails;
@@ -96,14 +83,6 @@ fn main() -> Result<()> {
         .as_slice()
     {
         [] => run_dock(false),
-        [claude::REMOVE_FLAG] => {
-            claude::remove_settings();
-            Ok(())
-        }
-        [claude::FLAG] => {
-            claude::hook_main();
-            Ok(())
-        }
         [recovery::RECOVERED_FLAG] => run_dock(true),
         ["--quit"] => {
             app::request_quit();

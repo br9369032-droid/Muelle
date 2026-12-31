@@ -161,7 +161,6 @@ fn export_mascot_workout_frames() -> Result<()> {
         let read = bitmap(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)?;
         dc.SetTarget(&target);
         let characters = [
-            Character::Crab,
             Character::Cat,
             Character::Fox,
             Character::Capybara,
@@ -231,7 +230,7 @@ fn export_mascot_workout_frames() -> Result<()> {
     use std::fmt::Write;
     let mut source =
         String::from("// Generated from the production workout rig and Direct2D painter.\n");
-    let names = ["crab", "cat", "fox", "capybara", "mochi", "girl", "santa"];
+    let names = ["cat", "fox", "capybara", "mochi", "girl", "santa"];
     for (name, rgba) in names.into_iter().zip(atlases) {
         let mut encoder = png::Encoder::new(
             std::fs::File::create(assets.join(format!("{name}-workout.png")))?,
@@ -251,7 +250,7 @@ fn export_mascot_workout_frames() -> Result<()> {
         "\nexport const WORKOUT_ATLAS = {{ columns: {columns}, rows: {rows}, width: {tile_w}, height: {tile_h}, cell: 3, frames: 133, duration: {} }} as const;",
         workout::DURATION.as_millis()
     )?;
-    source.push_str("export const WORKOUT_PREVIEWS = { crab, cat, fox, capybara, mochi, girl, santa } as const;\n");
+    source.push_str("export const WORKOUT_PREVIEWS = { cat, fox, capybara, mochi, girl, santa } as const;\n");
     std::fs::write(output.join("mascot-workouts.ts"), source)?;
     Ok(())
 }

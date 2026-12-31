@@ -32,7 +32,6 @@ pub struct Strings {
     pub quit_app: &'static str,
     pub end_task: &'static str,
     pub end_task_failed: &'static str,
-    pub empty_bin: &'static str,
     pub turn_hiding_on: &'static str,
     pub turn_hiding_off: &'static str,
     pub quit_dock: &'static str,
@@ -47,45 +46,11 @@ pub struct Strings {
     pub task_manager: &'static str,
     pub windows_settings: &'static str,
     pub accessories_title: &'static str,
-    pub claude_permission: &'static str,
-    pub claude_question: &'static str,
-    pub claude_done: &'static str,
-    pub notice_open: &'static str,
-    pub media_title: &'static str,
-    /// The island's label for Muelle's own player with no track yet.
-    pub media_idle: &'static str,
-    pub media_no_output: &'static str,
-    pub media_no_progress: &'static str,
-    pub media_search: &'static str,
-    pub media_scanning: &'static str,
-    pub media_empty: &'static str,
-    pub media_no_matches: &'static str,
     pub folder_empty: &'static str,
     pub folder_unavailable: &'static str,
     pub remove_from_dock: &'static str,
     pub shell_operation_failed: &'static str,
     pub keyboard_settings: &'static str,
-    /// The island's context menu: hide the part right-clicked, or open its page.
-    pub island_hide_player: &'static str,
-    pub island_settings: &'static str,
-    /// The shelf's popup title.
-    pub shelf_title: &'static str,
-    /// Shown while a file is dragged over the bar.
-    pub shelf_drop: &'static str,
-    /// The shelf's limits, under the drop hint.
-    pub shelf_limit: &'static str,
-    /// Empties the shelf.
-    pub shelf_clear: &'static str,
-    /// Under a file still being copied.
-    pub shelf_copying: &'static str,
-    /// A dropped file was over the size limit.
-    pub shelf_too_large: &'static str,
-    /// The shelf had no room for a dropped file.
-    pub shelf_full: &'static str,
-    /// A dropped folder was left out.
-    pub shelf_folder: &'static str,
-    /// A dropped file could not be copied.
-    pub shelf_failed: &'static str,
     /// A Dock item's tile (#195): the item that opens the colors, then the
     /// colors' menu.
     pub icon_color: &'static str,
@@ -102,8 +67,6 @@ pub struct Strings {
     pub volume_mixer: &'static str,
     /// Per-app volume mixer muted label.
     pub volume_muted: &'static str,
-    /// The menu of the user's phrases in the bar.
-    pub edit_quotes: &'static str,
     /// The battery's menu: Windows' power modes, in `PowerMode::ALL` order.
     pub power_mode: &'static str,
     pub power_modes: [&'static str; 3],
@@ -130,9 +93,6 @@ pub struct Strings {
     pub system_ask_shut_down: &'static str,
     pub system_ask_sign_out: &'static str,
     pub system_ask_force_quit: &'static str,
-    /// The Dock clock's menu (issue #159).
-    pub date_time_settings: &'static str,
-    pub hide_clock: &'static str,
     /// Pinned dock folder stacks (issue #176).
     pub add_folder_to_dock: &'static str,
     pub open_in_explorer: &'static str,

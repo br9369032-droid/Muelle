@@ -28,7 +28,7 @@ const SWATCH: u32 = 32;
 pub(super) fn tiled(role: Role) -> bool {
     matches!(
         role,
-        Role::App | Role::Folder | Role::PinnedFolder | Role::Trash
+        Role::App | Role::PinnedFolder
     )
 }
 
@@ -200,7 +200,7 @@ mod tests {
             closed.iter().map(command).collect::<Vec<_>>(),
             [Some(1), None, Some(CMD_ICON_COLOR)]
         );
-        assert!(tiled(Role::App) && tiled(Role::Trash) && tiled(Role::PinnedFolder));
+        assert!(tiled(Role::App) && tiled(Role::PinnedFolder));
         assert!(!tiled(Role::Start) && !tiled(Role::Group) && !tiled(Role::Window));
     }
 }

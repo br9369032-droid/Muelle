@@ -30,8 +30,7 @@ fn place(scale: f32) -> Place {
     }
 }
 
-const CHARACTERS: [Character; 7] = [
-    Character::Crab,
+const CHARACTERS: [Character; 6] = [
     Character::Cat,
     Character::Fox,
     Character::Capybara,

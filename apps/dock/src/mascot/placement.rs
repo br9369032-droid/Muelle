@@ -7,8 +7,8 @@ use windows_numerics::Matrix4x4;
 pub(super) struct Geometry {
     pub rect: RECT,
     pub turn: Turn,
-    pub crab: (f32, f32),
-    pub crab_top: f32,
+    pub sprite: (f32, f32),
+    pub sprite_top: f32,
     pub cell: f32,
     /// In the menu bar, the exact size its poses are drawn at (see
     /// `super::shrink`): every character as tall, whatever its grid.
@@ -20,7 +20,7 @@ impl Geometry {
         let (columns, rows) = cells(character);
         let cell_px = (scale * 1.6).round().max(2.0) as u32;
         // In the menu bar every character stands as tall, about three
-        // quarters of the bar, whatever its grid's rows (the crab and the
+        // quarters of the bar, whatever its grid's rows (the sprite and the
         // mochi have 15, the girl 26): a fraction of a cell each.
         let sprite = match place {
             Place::Bar { top, bottom, .. } => {
@@ -31,17 +31,17 @@ impl Geometry {
             _ => None,
         };
         let cell = sprite.map_or(cell_px as f32, |(_, tall)| tall as f32 / rows as f32);
-        let crab = sprite.map_or(
+        let sprite = sprite.map_or(
             (
                 (columns as u32 * cell_px) as f32,
                 (rows as u32 * cell_px) as f32,
             ),
             |(wide, tall)| (wide as f32, tall as f32),
         );
-        // Room above the crab for hops and the emote.
+        // Room above the sprite for hops and the emote.
         let headroom = 14.0 * cell;
-        let height = crab.1 + headroom;
-        let (rect, crab_top) = match place {
+        let height = sprite.1 + headroom;
+        let (rect, sprite_top) = match place {
             // Feet two pixels above the bar's bottom edge.
             Place::Bar {
                 left,
@@ -55,10 +55,10 @@ impl Geometry {
                     right,
                     bottom,
                 },
-                ((bottom - top) as f32 - crab.1 - 2.0).max(0.0),
+                ((bottom - top) as f32 - sprite.1 - 2.0).max(0.0),
             ),
             Place::Under { x, top } => {
-                let width = crab.0 + 8.0 * cell;
+                let width = sprite.0 + 8.0 * cell;
                 let left = x - (width / 2.0) as i32;
                 // Hangs a little below the bar.
                 let top = top + cell as i32;
@@ -127,8 +127,8 @@ impl Geometry {
         Self {
             rect,
             turn,
-            crab,
-            crab_top,
+            sprite,
+            sprite_top,
             cell,
             sprite,
         }
@@ -138,12 +138,12 @@ impl Geometry {
 /// Where the act happens, in screen pixels.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Place {
-    /// Below a point of the menu bar's island: `x` is the centre, `top` the
+    /// Below a point of the menu bar: `x` is the centre, `top` the
     /// bar's bottom edge.
     Under { x: i32, top: i32 },
     /// Walking on the dock's inner rim. `left..right` is the span along the
     /// dock and `top` the rim (screen y on a bottom dock; the screen x of its
-    /// inner side on a left or right one, where the crab walks up the wall).
+    /// inner side on a left or right one, where the sprite walks up the wall).
     Along {
         left: i32,
         right: i32,

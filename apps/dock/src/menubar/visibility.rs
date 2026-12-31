@@ -34,13 +34,10 @@ use muelle_config::ClockFormat;
 
 use super::{
     Action, ExitAnimation, HIDE_ANIMATION_DONE, HIDE_ANIMATION_TIMER, HIDE_FALLBACK_MS, HIDE_MS,
-    ISLAND_HOVER_DELAY_MS, ISLAND_HOVER_TIMER, Island, IslandAction, MenuBar, PANEL_CLOSE_DONE,
-    PANEL_CLOSE_FALLBACK_MS, PANEL_CLOSE_MS, PANEL_CLOSE_TIMER, POINTER_CHECK_MS, POINTER_TIMER,
-    REVEAL_MS, SHRINK_WINDOW,
-    controls::primary_button_pressed,
-    merged::Reveal,
+    MenuBar, PANEL_CLOSE_DONE, PANEL_CLOSE_FALLBACK_MS, PANEL_CLOSE_MS, PANEL_CLOSE_TIMER, Panel,
+    POINTER_CHECK_MS, POINTER_TIMER, REVEAL_MS, SHRINK_WINDOW, controls::primary_button_pressed,
     status_tip::{StatusTip, Tip},
-    window::{ISLAND_HOOK_WINDOW, hit_zones, outside_click_proc},
+    window::{PANEL_HOOK_WINDOW, hit_zones, outside_click_proc},
 };
 
 // Ignore stale bar bounds during display changes and never take space
@@ -127,23 +124,11 @@ impl MenuBar {
 
     /// The pointer reached the top edge or left the bar.
     pub fn hover(&mut self, gfx: &Gfx, inside: bool) -> Result<()> {
-        if (self.volume_drag.is_some()
-            || self.seeking()
-            || self.library_drag.is_some()
-            || self.library_search_drag)
-            && !inside
-        {
-            return Ok(());
-        }
-        if !inside {
-            self.cancel_island_hover();
-        }
-        // A notice keeps the bar down until it is answered or expires.
-        if !inside && self.holds_notice() {
+        if self.volume_drag.is_some() && !inside {
             return Ok(());
         }
         if !inside && self.panel.is_some() {
-            self.dismiss_island(gfx)?;
+            self.dismiss_panel(gfx)?;
         }
         if !self.auto_hide || self.revealed == inside {
             return Ok(());
@@ -329,15 +314,10 @@ impl MenuBar {
     /// A leave notification can already be queued when the hidden window is
     /// shown. Check the pointer rather than hiding a newly revealed bar on it.
     pub fn check_pointer(&mut self, gfx: &Gfx) -> Result<()> {
-        if self.panel.is_some()
-            && !self
-                .keyboard
-                .as_ref()
-                .is_some_and(|keyboard| keyboard.owns_focus() || keyboard.waiting())
-        {
-            // SAFETY: Read-only Escape state; checked only while a popup is open without keyboard focus.
+        if self.panel.is_some() {
+            // SAFETY: Read-only Escape state; checked only while a popup is open.
             if unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x1B) } < 0 {
-                return self.dismiss_island(gfx);
+                return self.dismiss_panel(gfx);
             }
         }
         let mut point = POINT::default();
@@ -350,28 +330,6 @@ impl MenuBar {
         let x = (point.x - self.bounds.left) as f32;
         if self.drag_tray(x, primary_button_pressed()) {
             return Ok(());
-        }
-        if self.seeking() {
-            self.move_progress(x);
-            if !primary_button_pressed() {
-                self.release_progress(Some(x));
-            }
-            return self.progress_tick(gfx);
-        }
-        if self.library_search_drag {
-            self.drag_library_search(gfx, x)?;
-            if primary_button_pressed() {
-                return Ok(());
-            }
-            self.release_library_search(gfx, Some(x))?;
-        }
-        if self.library_drag.is_some() {
-            let y = (point.y - self.bounds.top) as f32;
-            self.drag_library_scroll(gfx, y)?;
-            if primary_button_pressed() {
-                return Ok(());
-            }
-            self.release_library_scroll(gfx, Some(y))?;
         }
         if self.app_volume_drag.is_some() {
             let y = (point.y - self.bounds.top) as f32;
@@ -401,8 +359,8 @@ impl MenuBar {
             && point.x < self.bounds.right
             && point.y >= self.bounds.top
             && point.y < self.bounds.bottom;
-        // Include the gap between the island and its popup so crossing it
-        // does not close the popup before the pointer reaches its controls.
+        // Include the gap between the bar and its popup so crossing it does
+        // not close the popup before the pointer reaches its controls.
         let within_panel = self.panel.is_some()
             && x >= self.panel_span.left
             && x < self.panel_span.right
@@ -416,23 +374,9 @@ impl MenuBar {
         Ok(())
     }
 
-    /// Leaving the island sideways still stays inside the full-width bar window.
+    /// Leaving the panel sideways still stays inside the full-width bar window.
     pub fn pointer_moved(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<()> {
-        if self.drag_shelf_item(x, y, primary_button_pressed())
-            || self.drag_tray(x, primary_button_pressed())
-        {
-            return Ok(());
-        }
-        if self.seeking() {
-            self.move_progress(x);
-            return self.progress_tick(gfx);
-        }
-        if self.library_search_drag {
-            self.drag_library_search(gfx, x)?;
-            return Ok(());
-        }
-        if self.library_drag.is_some() {
-            self.drag_library_scroll(gfx, y)?;
+        if self.drag_tray(x, primary_button_pressed()) {
             return Ok(());
         }
         if self.app_volume_drag.is_some() {
@@ -445,24 +389,19 @@ impl MenuBar {
         }
         let span = if y >= (self.bounds.bottom - self.bounds.top) as f32 {
             self.panel_span
-        } else if self.panel.is_some_and(Island::hangs_from_icon) {
-            // Opened from an icon, not the island: resting on it, or above
-            // its panel, keeps it open; moving along the bar closes it.
-            self.icon_row_span
-        } else if self.panel == Some(Island::Shelf) && self.shelf_span.width() > 0.0 {
-            self.shelf_span
         } else {
-            self.triggers_span
+            // Opened from an icon: resting on it, or above its panel, keeps
+            // it open; moving along the bar closes it.
+            self.icon_row_span
         };
         if self.panel.is_some() && (x < span.left || x >= span.right) {
-            self.dismiss_island(gfx)?;
+            self.dismiss_panel(gfx)?;
         } else if self.panel_exit.is_some() && self.panel.is_some() {
-            // Pointer moved back into the island/panel while it was closing:
-            // catch it mid-air and spring it smoothly back to full scale!
+            // Pointer moved back into the panel while it was closing: catch
+            // it mid-air and spring it smoothly back to full scale!
             self.catch_closing_panel(gfx)?;
         }
         self.update_status_tip(x, y);
-        self.update_island_hover(x, y)?;
         self.hover(gfx, true)
     }
 
@@ -481,7 +420,7 @@ impl MenuBar {
     /// open; in the expanded vertical volume mixer, hovering an app column
     /// shows its full name.
     fn update_status_tip(&mut self, x: f32, y: f32) {
-        if self.panel == Some(Island::Volume) && !self.app_tip_zones.is_empty() {
+        if self.panel == Some(Panel::Volume) && !self.app_tip_zones.is_empty() {
             let app_at = if self.held.is_some() {
                 None
             } else {
@@ -585,109 +524,6 @@ impl MenuBar {
         }
     }
 
-    pub(super) fn cancel_island_hover(&mut self) {
-        if self.hover_island.take().is_some() {
-            // SAFETY: Killing a timer owned by our live window.
-            unsafe {
-                let _ = KillTimer(Some(self.hwnd), ISLAND_HOVER_TIMER);
-            }
-        }
-    }
-
-    fn hovered_island_trigger(&self, x: f32, y: f32) -> Option<Island> {
-        self.island_hits.iter().find_map(|hit| match hit.action {
-            IslandAction::Toggle(island) if hit.at(x, y) => Some(island),
-            _ => None,
-        })
-    }
-
-    fn update_island_hover(&mut self, x: f32, y: f32) -> Result<()> {
-        if !self.widgets.island_hover_expand
-            || self.panel.is_some_and(Island::hangs_from_icon)
-            || self.holds_notice()
-        {
-            self.cancel_island_hover();
-            return Ok(());
-        }
-        let target = self.hovered_island_trigger(x, y);
-        match target {
-            Some(island) if self.panel != Some(island) => {
-                if self.hover_island != Some(island) {
-                    self.hover_island = Some(island);
-                    let mut track = TRACKMOUSEEVENT {
-                        cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE,
-                        hwndTrack: self.hwnd,
-                        dwHoverTime: 0,
-                    };
-                    // SAFETY: `track` describes our live window, and the timer belongs to it.
-                    unsafe {
-                        let _ = TrackMouseEvent(&mut track);
-                        SetTimer(
-                            Some(self.hwnd),
-                            ISLAND_HOVER_TIMER,
-                            ISLAND_HOVER_DELAY_MS,
-                            None,
-                        );
-                    }
-                }
-            }
-            _ => self.cancel_island_hover(),
-        }
-        Ok(())
-    }
-
-    /// Expands the island after the pointer dwells on its trigger.
-    pub fn island_hover_tick(&mut self, gfx: &Gfx) -> Result<()> {
-        let Some(island) = self.hover_island.take() else {
-            return Ok(());
-        };
-        // SAFETY: One-shot timer owned by our live window.
-        unsafe {
-            let _ = KillTimer(Some(self.hwnd), ISLAND_HOVER_TIMER);
-        }
-        if !self.widgets.island_hover_expand
-            || !self.visible
-            || (self.auto_hide && !self.revealed)
-            || self.seeking()
-            || self.volume_drag.is_some()
-            || self.library_drag.is_some()
-            || self.library_search_drag
-            || self.panel == Some(island)
-            || self.panel.is_some_and(Island::hangs_from_icon)
-            || self.holds_notice()
-        {
-            return Ok(());
-        }
-        let mut point = POINT::default();
-        // SAFETY: Read-only cursor query in the same DPI context as `bounds`.
-        unsafe { GetCursorPos(&mut point)? };
-        self.island_hover_expand_at(gfx, island, point)
-    }
-
-    pub(super) fn island_hover_expand_at(
-        &mut self,
-        gfx: &Gfx,
-        island: Island,
-        point: POINT,
-    ) -> Result<()> {
-        let x = (point.x - self.bounds.left) as f32;
-        let y = (point.y - self.bounds.top) as f32;
-        if self.hovered_island_trigger(x, y) != Some(island) {
-            return Ok(());
-        }
-        self.panel = Some(island);
-        let mut track = TRACKMOUSEEVENT {
-            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
-            dwFlags: TME_LEAVE,
-            hwndTrack: self.hwnd,
-            dwHoverTime: 0,
-        };
-        // SAFETY: `track` describes our live window.
-        unsafe { TrackMouseEvent(&mut track)? };
-        self.refresh(gfx)
-    }
-
     pub(super) fn cancel_panel_close(&mut self) {
         self.panel_epoch = self.panel_epoch.wrapping_add(1);
         self.panel_exit = None;
@@ -723,11 +559,6 @@ impl MenuBar {
         fade.InsertExpressionKeyFrame(0.0, h!("this.StartingValue"))?;
         fade.InsertKeyFrameWithEasingFunction(1.0, 1.0, &ease)?;
 
-        if let Some(clip) = &self.merged_clip {
-            clip.animate(gfx, None, clip.open, duration, &ease.cast()?)?;
-            visual.StartAnimation(h!("Opacity"), &fade)?;
-            return Ok(());
-        }
         visual.StartAnimation(h!("Scale"), &scale)?;
         visual.StartAnimation(h!("Offset.Y"), &slide)?;
         visual.StartAnimation(h!("Opacity"), &fade)?;
@@ -743,7 +574,6 @@ impl MenuBar {
         }
         self.cancel_panel_close();
         self.panel_visual = None;
-        self.forget_closed_notice();
         self.app_volume_worker.invalidate();
         self.volume_mixer_expanded = false;
         self.app_sessions.clear();
@@ -753,14 +583,10 @@ impl MenuBar {
         Ok(())
     }
 
-    pub fn dismiss_island(&mut self, gfx: &Gfx) -> Result<()> {
-        self.cancel_island_hover();
-        self.cancel_progress();
+    pub fn dismiss_panel(&mut self, gfx: &Gfx) -> Result<()> {
         self.release_volume(None)?;
         self.release_app_volume(None);
-        self.release_library_scroll(gfx, None)?;
-        self.release_library_search(gfx, None)?;
-        if self.panel.is_none() || self.holds_notice() {
+        if self.panel.is_none() {
             return Ok(());
         }
         if self.panel_exit.is_some() {
@@ -788,12 +614,7 @@ impl MenuBar {
             scale.SetDuration(motion)?;
             scale.InsertExpressionKeyFrame(0.0, h!("this.StartingValue"))?;
             // An icon's popup closes straight up, without narrowing.
-            let narrow = if self.panel.is_some_and(Island::hangs_from_icon) {
-                1.0
-            } else {
-                0.90
-            };
-            scale.InsertKeyFrameWithEasingFunction(1.0, Vector3::new(narrow, 0.78, 1.0), &ease)?;
+            scale.InsertKeyFrameWithEasingFunction(1.0, Vector3::new(1.0, 0.78, 1.0), &ease)?;
 
             let slide = c.CreateScalarKeyFrameAnimation()?;
             slide.SetDuration(motion)?;
@@ -807,21 +628,6 @@ impl MenuBar {
 
             let batch = c.CreateScopedBatch(CompositionBatchTypes::Animation)?;
             let started = (|| -> Result<()> {
-                if let Some(clip) = &self.merged_clip {
-                    let closed = Reveal {
-                        left: self.closed_island.left,
-                        width: self.closed_island.width(),
-                        height: (self.bounds.bottom - self.bounds.top) as f32,
-                    };
-                    clip.animate(gfx, None, closed, motion, &ease.cast()?)?;
-                    let fade = c.CreateScalarKeyFrameAnimation()?;
-                    fade.SetDuration(motion)?;
-                    fade.InsertExpressionKeyFrame(0.0, h!("this.StartingValue"))?;
-                    fade.InsertKeyFrame(0.7, 1.0)?;
-                    fade.InsertKeyFrame(1.0, 0.0)?;
-                    visual.StartAnimation(h!("Opacity"), &fade)?;
-                    return Ok(());
-                }
                 visual.StartAnimation(h!("Scale"), &scale)?;
                 visual.StartAnimation(h!("Offset.Y"), &slide)?;
                 visual.StartAnimation(h!("Opacity"), &fade)?;
@@ -860,7 +666,6 @@ impl MenuBar {
         }
         self.cancel_panel_close();
         self.panel_visual = None;
-        self.forget_closed_notice();
         self.app_volume_worker.invalidate();
         self.volume_mixer_expanded = false;
         self.app_sessions.clear();
@@ -878,8 +683,6 @@ impl MenuBar {
 
     /// Positions the window and reserves (or frees) its strip of the screen.
     pub(super) fn place(&mut self) -> Result<()> {
-        self.sync_progress_watch();
-        self.sync_music_meter();
         let bounds = self.bounds;
         let bar_height = bounds.bottom - bounds.top;
         if bar_height <= 0 {
@@ -1001,7 +804,6 @@ impl MenuBar {
             }
         }
         edge_watch::set_menu_bar(self.hwnd, (self.visible && hidden).then_some(bounds));
-        self.release_music_if_hidden();
         self.sync_outside_click_hook()
     }
 
@@ -1074,13 +876,13 @@ impl MenuBar {
                     0,
                 )?
             };
-            ISLAND_HOOK_WINDOW.store(self.hwnd.0 as isize, Ordering::Relaxed);
+            PANEL_HOOK_WINDOW.store(self.hwnd.0 as isize, Ordering::Relaxed);
             self.outside_click_hook = Some(hook);
         } else if !needed && let Some(hook) = self.outside_click_hook {
             // SAFETY: This hook was installed by this MenuBar.
             unsafe { UnhookWindowsHookEx(hook)? };
             self.outside_click_hook = None;
-            let _ = ISLAND_HOOK_WINDOW.compare_exchange(
+            let _ = PANEL_HOOK_WINDOW.compare_exchange(
                 self.hwnd.0 as isize,
                 0,
                 Ordering::Relaxed,

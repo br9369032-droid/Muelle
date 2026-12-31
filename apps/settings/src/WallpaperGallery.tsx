@@ -29,6 +29,7 @@ export function WallpaperGallery({
   const [slideshow, setSlideshow] = useState<WallpaperSlideshow>();
   const [changing, setChanging] = useState(false);
   const [slideshowError, setSlideshowError] = useState<string>();
+  const [emptyNotice, setEmptyNotice] = useState(false);
   const [progress, setProgress] = useState<WallpaperProgress>();
   const retryChange = useRef<{ enabled: boolean; minutes: number } | null>(
     null,
@@ -123,7 +124,10 @@ export function WallpaperGallery({
     setError(undefined);
     try {
       const list = await importWallpaper();
-      if (mounted.current) setItems(list);
+      if (mounted.current) {
+        setItems(list);
+        if (list.length > 0) setEmptyNotice(false);
+      }
     } catch (error) {
       if (mounted.current) setError(String(error));
     } finally {
@@ -150,6 +154,12 @@ export function WallpaperGallery({
   };
 
   const changeSlideshow = async (enabled: boolean, minutes: number) => {
+    if (enabled && items.length === 0) {
+      setEmptyNotice(true);
+      setSlideshowError(undefined);
+      retryChange.current = null;
+      return;
+    }
     if (busy.current) return;
     busy.current = true;
     const current = ++revision.current;
@@ -227,6 +237,11 @@ export function WallpaperGallery({
           onChange={(value) => void changeSlideshow(true, Number(value))}
         />
       </SubRow>
+      {emptyNotice ? (
+        <p className="wallpaper-status" role="status">
+          目前无壁纸，导入壁纸后才能打开
+        </p>
+      ) : null}
       {changing || slideshowError ? (
         <div
           className="wallpaper-status"

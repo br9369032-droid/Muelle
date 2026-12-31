@@ -34,9 +34,9 @@ pub(super) fn group_drop_contains(rect: &Rect, x: f32, y: f32) -> bool {
 
 /// Dragging a single app or shortcut onto the dock pins it at the cursor
 /// rather than passing the executable as a document to another app, while
-/// keeping Trash and folder targets intact.
+/// keeping folder targets intact.
 fn should_pin_over_role(role: Role, has_incoming_pin: bool) -> bool {
-    has_incoming_pin && !matches!(role, Role::Trash | Role::Folder | Role::PinnedFolder)
+    has_incoming_pin && !matches!(role, Role::PinnedFolder)
 }
 
 impl App {
@@ -231,8 +231,7 @@ impl App {
             {
                 DropAction::OpenWith(id)
             }
-            Role::Trash => DropAction::Recycle,
-            Role::Folder | Role::PinnedFolder
+            Role::PinnedFolder
                 if !self
                     .incoming
                     .iter()
@@ -248,7 +247,6 @@ impl App {
             }
             // The user arranges the shortcuts folder in Explorer.
             Role::App
-            | Role::Folder
             | Role::PinnedFolder
             | Role::Group
             | Role::Start
@@ -711,7 +709,7 @@ mod pin_drop_tests {
     use super::{Role, should_pin_over_role};
 
     #[test]
-    fn dragging_a_program_pins_across_dock_icons_but_preserves_trash_and_folders() {
+    fn dragging_a_program_pins_across_dock_icons_but_preserves_folders() {
         for (name, role) in [
             ("App", Role::App),
             ("Group", Role::Group),
@@ -722,11 +720,7 @@ mod pin_drop_tests {
             assert!(should_pin_over_role(role, true), "pin over {name}");
             assert!(!should_pin_over_role(role, false), "non-pin over {name}");
         }
-        for (name, role) in [
-            ("Trash", Role::Trash),
-            ("Folder", Role::Folder),
-            ("PinnedFolder", Role::PinnedFolder),
-        ] {
+        for (name, role) in [("PinnedFolder", Role::PinnedFolder)] {
             assert!(!should_pin_over_role(role, true), "keep {name} target");
         }
     }

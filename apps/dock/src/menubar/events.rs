@@ -1,4 +1,4 @@
-//! System notifications (registry, audio, Bluetooth, tray, network, media,
+//! System notifications (registry, audio, Bluetooth, tray, network,
 //! performance monitor), clicks, and the look they produce.
 
 use anyhow::Result;
@@ -19,20 +19,13 @@ use windows::Win32::{
     },
 };
 
-use crate::{
-    appearance, bluetooth,
-    gfx::Gfx,
-    mascot,
-    media::{self, Control as MediaControl, Track},
-    strings,
-};
+use crate::{appearance, bluetooth, gfx::Gfx, mascot, strings};
 
 use super::{
-    Action, CLOCK_TIMER, HEIGHT, INPUT_EVERY_MS, INPUT_TIMER, Island, IslandAction, IslandSection,
-    Look, MONITOR_EVERY_MS, MONITOR_FIRST_MS, MONITOR_TIMER, MenuBar, NETWORK_TIMER, OFFLINE_GRACE,
-    SECONDS_TIMER, Status, TRACK_GAP, TRACK_GAP_TIMER, accessory_readings,
-    controls::same_volume_indicator,
-    island::{available_panel, toggle_panel},
+    Action, CLOCK_TIMER, INPUT_EVERY_MS, INPUT_TIMER, Look, MONITOR_EVERY_MS,
+    MONITOR_FIRST_MS, MONITOR_TIMER, MenuBar, NETWORK_TIMER, OFFLINE_GRACE, Panel, PanelAction,
+    SECONDS_TIMER, Status, accessory_readings, controls::same_volume_indicator,
+    geometry::{available_panel, toggle_panel},
     status_tip,
 };
 
@@ -89,24 +82,22 @@ impl MenuBar {
         self.refresh(gfx)
     }
 
-    /// Ordinary audio notifications do not requery network, registry or clock. Route changes rebind the optional peak meter and notify the
-    /// accessory worker, preserving USB readings and discovery rate limits.
+    /// Ordinary audio notifications do not requery network, registry or clock.
+    /// Route changes notify the accessory worker, preserving USB readings and
+    /// discovery rate limits.
     pub fn audio_changed(&mut self, gfx: &Gfx) -> Result<()> {
         let volume = self.audio.as_mut().and_then(AudioWatch::volume);
         let route_changed = self
             .audio
             .as_ref()
             .is_some_and(AudioWatch::take_default_changed);
-        if route_changed && let Some(meter) = &self.music_meter {
-            meter.rebind();
-        }
         if route_changed
             && self.accessories_enabled
             && let Some(monitor) = &self.accessories
         {
             monitor.audio_changed();
         }
-        if route_changed && self.panel == Some(Island::Volume) {
+        if route_changed && self.panel == Some(Panel::Volume) {
             self.request_app_sessions_refresh();
         }
         self.apply_volume_reading(gfx, volume)
@@ -116,7 +107,7 @@ impl MenuBar {
         let Some(sessions) = self.app_volume_worker.take_ready() else {
             return Ok(());
         };
-        if self.panel != Some(Island::Volume) || self.app_volume_drag.is_some() {
+        if self.panel != Some(Panel::Volume) || self.app_volume_drag.is_some() {
             return Ok(());
         }
         self.app_sessions = sessions;
@@ -150,7 +141,6 @@ impl MenuBar {
                     look.status.volume = volume;
                 }
             }
-            self.sync_music_meter();
             return Ok(());
         }
         // Availability, mute and speaker-glyph changes affect layout, but do
@@ -296,65 +286,16 @@ impl MenuBar {
     }
 
     pub fn click(&mut self, gfx: &Gfx, x: f32, y: f32) -> Result<()> {
-        self.cancel_island_hover();
         self.cancel_panel_close();
-        self.shelf_press = None;
         if let Some(action) = self
-            .island_hits
+            .panel_hits
             .iter()
             .find(|hit| hit.at(x, y))
             .map(|hit| hit.action)
         {
             match action {
-                IslandAction::Notice(button) => {
-                    self.press_notice(button);
-                    return Ok(());
-                }
-                // The shelf tells the primary bar of the change, which
-                // redraws itself and its copies.
-                IslandAction::ShelfRemove(id) => {
-                    crate::shelf::remove(id);
-                    return Ok(());
-                }
-                IslandAction::ShelfClear => {
-                    crate::shelf::clear();
-                    return self.dismiss_island(gfx);
-                }
-                IslandAction::ShelfItem(id) => {
-                    if let Some(path) = crate::shelf::path(id) {
-                        let origin = launcher::Origin {
-                            hwnd: self.hwnd.0 as isize,
-                            x: self.bounds.left + x as i32,
-                            y: self.bounds.top + y as i32,
-                        };
-                        if let Err(error) = launcher::open_from(&path.to_string_lossy(), origin) {
-                            muelle_shell::log::line(&format!(
-                                "estantería: abrir `{}`: {error}",
-                                path.display()
-                            ));
-                        }
-                        self.dismiss_island(gfx)?;
-                    }
-                    return Ok(());
-                }
-                IslandAction::Toggle(island) => {
-                    self.yield_notice();
-                    self.panel = toggle_panel(self.panel, island);
-                    if self.panel == Some(Island::Music)
-                        && self.local_music_enabled
-                        && self
-                            .look
-                            .as_ref()
-                            .and_then(|look| look.track.as_ref())
-                            .is_some_and(|track| {
-                                track.player == media::LOCAL_PLAYER_ID
-                                    && !track.playing
-                                    && track.timeline.is_none()
-                            })
-                    {
-                        self.library_open = true;
-                        self.library_scroll = 0.0;
-                    }
+                PanelAction::Toggle(panel) => {
+                    self.panel = toggle_panel(self.panel, panel);
                     if self.panel.is_some() {
                         let mut track = TRACKMOUSEEVENT {
                             cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -366,30 +307,10 @@ impl MenuBar {
                         unsafe { TrackMouseEvent(&mut track)? };
                     }
                 }
-                IslandAction::Media(control) => {
-                    self.library_search_focused = false;
-                    if matches!(control, MediaControl::Previous | MediaControl::Next) {
-                        self.cancel_progress();
-                    }
-                    if let Some(media) = &self.media
-                        && let Some(track) = self.look.as_ref().and_then(|look| look.track.as_ref())
-                    {
-                        media.send(track, control);
-                    }
-                    return self.progress_tick(gfx);
-                }
-                IslandAction::Player(id) => {
-                    self.cancel_progress();
-                    self.library_search_focused = false;
-                    if let Some(media) = &self.media {
-                        media.select(id);
-                    }
-                    return Ok(());
-                }
-                IslandAction::Volume(_) | IslandAction::AppVolume(_, _) | IslandAction::Seek(_) => {
+                PanelAction::Volume(_) | PanelAction::AppVolume(_, _) => {
                     return Ok(());
                 } // Handled on press/drag.
-                IslandAction::ToggleVerticalMixer => {
+                PanelAction::ToggleVerticalMixer => {
                     if !self.volume_mixer_expanded {
                         self.volume_mixer_expanded = !self.app_sessions.is_empty();
                         if self.volume_mixer_expanded {
@@ -399,7 +320,7 @@ impl MenuBar {
                         self.volume_mixer_expanded = false;
                     }
                 }
-                IslandAction::ToggleAppMute(idx) => {
+                PanelAction::ToggleAppMute(idx) => {
                     if let Some(entry) = self.app_sessions.get_mut(idx) {
                         if entry.session.percent == 0 {
                             entry.session.muted = false;
@@ -414,72 +335,22 @@ impl MenuBar {
                         }
                     }
                 }
-                IslandAction::Mute => {
+                PanelAction::Mute => {
                     if let Some(audio) = &mut self.audio {
                         audio.toggle_mute()?;
                     }
                     return self.audio_changed(gfx);
                 }
-                IslandAction::ToggleLibrary => {
-                    self.library_open = !self.library_open;
-                    self.library_search_focused = false;
-                    self.library_selected = None;
-                    self.library_scroll = 0.0;
-                    if self.library_open
-                        && let Some(media) = &self.media
-                    {
-                        media.ensure_library();
-                    }
-                }
-                IslandAction::FocusSearch => {
-                    self.library_search_focused = true;
-                }
-                IslandAction::ClearSearch => {
-                    self.library_search.clear();
-                    self.library_selected = None;
-                    self.library_scroll = 0.0;
-                    self.library_search_focused = true;
-                }
-                IslandAction::RefreshLibrary => {
-                    if let Some(media) = &self.media {
-                        media.refresh_library();
-                    }
-                    return Ok(());
-                }
             }
             self.refresh(gfx)?;
-            if matches!(
-                action,
-                IslandAction::Toggle(Island::Music)
-                    | IslandAction::ToggleLibrary
-                    | IslandAction::FocusSearch
-                    | IslandAction::ClearSearch
-            ) {
-                self.focus_music();
-            }
             return Ok(());
-        }
-        if let Some(list) = &self.library_list_hit {
-            let (left, top, right, bottom) = list.bounds;
-            if x >= left && x < right && y >= top && y < bottom {
-                let scale = self.look.as_ref().map_or(1.0, |look| look.scale);
-                let index = ((y - top + self.library_scroll * scale) / list.row_stride) as usize;
-                if let Some(&id) = list.song_ids.get(index) {
-                    self.cancel_progress();
-                    self.library_search_focused = false;
-                    if let Some(media) = &self.media {
-                        media.play_local(id);
-                    }
-                    return Ok(());
-                }
-            }
         }
         if y >= (self.bounds.bottom - self.bounds.top) as f32 {
             return Ok(());
         }
         // A second click on the speaker closes its panel, as macOS does.
         let icon_panel_was_open = self.panel.filter(|panel| panel.hangs_from_icon());
-        self.dismiss_island(gfx)?;
+        self.dismiss_panel(gfx)?;
         let hit = self
             .zones
             .iter()
@@ -524,7 +395,7 @@ impl MenuBar {
                 launcher::open_sound_from(origin)
             }
             Some(Action::Sound) => {
-                if icon_panel_was_open != Some(Island::Volume) {
+                if icon_panel_was_open != Some(Panel::Volume) {
                     self.open_volume_panel(gfx)?;
                 }
             }
@@ -539,7 +410,7 @@ impl MenuBar {
             }
             Some(Action::HiddenIcons) => launcher::toggle_hidden_icons(anchor),
             // Opened outside the app borrow.
-            Some(Action::InputLanguage | Action::Quote) => {}
+            Some(Action::InputLanguage) => {}
             // Windows' own pages list which apps use each device.
             Some(Action::Microphone) => {
                 let _ = launcher::open_from("ms-settings:privacy-microphone", origin);
@@ -687,31 +558,7 @@ impl MenuBar {
             })
     }
 
-    /// The part of the island under a right click at `x`, `y` on the bar, and
-    /// where its menu hangs: centred under that part, below the bar.
-    pub fn island_section_at(&self, x: f32, y: f32) -> Option<(IslandSection, POINT)> {
-        if y < 0.0 || y >= HEIGHT * self.look.as_ref().map_or(1.0, |look| look.scale) {
-            return None;
-        }
-        self.island_hits.iter().find_map(|hit| {
-            let section = match hit.action {
-                IslandAction::Toggle(Island::Music) => IslandSection::Player,
-                _ => return None,
-            };
-            let (left, _, right, _) = hit.bounds;
-            hit.at(x, y).then(|| {
-                (
-                    section,
-                    POINT {
-                        x: self.bounds.left + ((left + right) * 0.5) as i32,
-                        y: self.bounds.bottom + (6.0 * self.scale).round() as i32,
-                    },
-                )
-            })
-        })
-    }
-
-    /// Renew the host sample without rebuilding an open island or its controls.
+    /// Renew the host sample without rebuilding an open panel or its controls.
     pub fn refresh_backdrops(&self, gfx: &Gfx) -> Result<()> {
         gfx.refresh_window_backdrops(self.hwnd, &self.surface)?;
         for mirror in &self.mirrors {
@@ -744,12 +591,7 @@ impl MenuBar {
         let Some(monitor) = system::primary_monitor() else {
             return Ok(());
         };
-        let track = self.current_track();
-        self.panel = available_panel(
-            self.panel,
-            track.is_some(),
-            self.status.volume.is_some(),
-        );
+        self.panel = available_panel(self.panel, self.status.volume.is_some());
         let appearance = appearance::menu_bar();
         let input = system::input_language();
         let tint = self.window_color.filter(|_| self.widgets.window_tint);
@@ -777,35 +619,16 @@ impl MenuBar {
                     .active_display
                     .is_some_and(|display| display != monitor.screen),
             clock: super::clock::text(self.widgets.clock_format, self.status.clock_seconds),
-            quote: self
-                .focus
-                .clone()
-                .or_else(|| self.quotes.text().map(str::to_owned)),
+            focus: self.focus.clone(),
             input,
             battery: system::battery(),
             status: self.status,
             widgets: self.widgets,
             panel: self.panel,
-            notice: self.notice.clone(),
-            track,
-            library: self
-                .media
-                .as_deref()
-                .map_or_else(media::LibrarySnapshot::default, media::Watch::library),
-            library_open: self.library_open,
-            library_search: self.library_search.clone(),
-            library_search_focused: self.library_search_focused,
-            library_selected: self.library_selected,
             held: self.held,
             picture: self.picture.as_ref().map(|(file, _)| file.clone()),
             unread_notifications: has_unread_toasts(self.notifications, self.notifications_seen),
             notifications_silenced: self.notifications_silenced,
-            shelf: if self.widgets.shelf {
-                crate::shelf::snapshot()
-            } else {
-                crate::shelf::Snapshot::default()
-            },
-            shelf_dropping: self.shelf_dropping,
             volume_mixer_expanded: self.volume_mixer_expanded && !self.app_sessions.is_empty(),
             app_sessions: self
                 .app_sessions
@@ -934,121 +757,20 @@ impl MenuBar {
         ])
     }
 
-    /// Track changes only need to update the contents of the island.
-    pub fn media_changed(&mut self, gfx: &Gfx) -> Result<()> {
-        let Some(mut look) = self.look.clone() else {
-            return self.refresh(gfx);
-        };
-        let track = self.current_track();
-        let library = self
-            .media
-            .as_deref()
-            .map_or_else(media::LibrarySnapshot::default, media::Watch::library);
-        let timeline_only = look.library == library
-            && look
-                .track
-                .as_ref()
-                .zip(track.as_ref())
-                .is_some_and(|(old, new)| {
-                    old.same_content(new) && old.timeline.is_some() == new.timeline.is_some()
-                });
-        look.track = track;
-        look.library = library;
-        if timeline_only {
-            self.look = Some(look);
-            return self.progress_tick(gfx);
-        }
-        self.panel = available_panel(
-            self.panel,
-            look.track.is_some(),
-            look.status.volume.is_some(),
-        );
-        look.panel = self.panel;
-        self.apply_look(gfx, look)
-    }
-
-    /// The player's track, or the bar's last one while the player is between
-    /// tracks for at most `TRACK_GAP`.
-    fn current_track(&mut self) -> Option<Track> {
-        let track = self.media.as_deref().and_then(media::Watch::snapshot);
-        let last = self.look.as_ref().and_then(|look| look.track.clone());
-        if track.is_none()
-            && self.media.is_some()
-            && let Some(last) = last
-        {
-            let since = *self.track_gone_since.get_or_insert_with(Instant::now);
-            if let Some(left) = track_gap_left(since.elapsed()) {
-                // Reads the player again when the gap would end.
-                // SAFETY: A timer on our own window; replaces a pending one.
-                unsafe {
-                    SetTimer(
-                        Some(self.hwnd),
-                        TRACK_GAP_TIMER,
-                        left.as_millis() as u32 + 1,
-                        None,
-                    );
-                }
-                return Some(last);
-            }
-        }
-        if self.track_gone_since.take().is_some() {
-            // SAFETY: A timer on our own window.
-            unsafe {
-                let _ = KillTimer(Some(self.hwnd), TRACK_GAP_TIMER);
-            }
-        }
-        track
-    }
-
     pub(super) fn apply_look(&mut self, gfx: &Gfx, mut look: Look) -> Result<()> {
         look.glass = super::effective_bar_glass(look.material, look.glass, self.backdrop_armed);
-        self.panel = available_panel(
-            look.panel,
-            look.track.is_some(),
-            look.status.volume.is_some(),
-        );
-        // The notice takes the popup's place while it is up.
-        if self.notice.is_some() {
-            self.panel = Some(Island::Notice);
-        }
-        look.notice = self.notice.clone();
+        self.panel = available_panel(look.panel, look.status.volume.is_some());
         look.panel = self.panel;
-        if look.panel != Some(Island::Music) {
-            self.release_library_scroll(gfx, None)?;
-            self.release_library_search(gfx, None)?;
-            self.library_open = false;
-            self.library_search.clear();
-            self.library_search_focused = false;
-            self.library_selected = None;
-            self.library_scroll = 0.0;
-            self.library_covers = (0, std::array::from_fn(|_| None));
-            look.library_open = false;
-            look.library_search.clear();
-            look.library_search_focused = false;
-            look.library_selected = None;
-        }
         let moved = self
             .look
             .as_ref()
             .is_some_and(|old| old.screen != look.screen || old.scale != look.scale);
-        if !matches!(look.panel, Some(Island::Music | Island::Volume)) || moved {
+        if look.panel != Some(Panel::Volume) || moved {
             self.release_volume(None)?;
-            self.release_library_scroll(gfx, None)?;
-            self.release_library_search(gfx, None)?;
-        }
-        if look.panel != Some(Island::Music)
-            || moved
-            || self.seek_gesture.as_ref().is_some_and(|gesture| {
-                look.track
-                    .as_ref()
-                    .is_none_or(|track| !track.same_seek_target(&gesture.track))
-            })
-        {
-            self.cancel_progress();
+            self.release_app_volume(None);
         }
         if self.look.as_ref() == Some(&look) {
             self.sync_mirrors(gfx);
-            self.sync_music_meter();
             return Ok(());
         }
         self.build(gfx, &look)?;
@@ -1059,18 +781,8 @@ impl MenuBar {
             look.panel = None;
             self.build(gfx, &look)?;
         }
-        let closed = look.panel.is_none()
-            && (self.look.as_ref())
-                .and_then(|old| old.panel)
-                .is_some_and(|panel| panel != Island::Notice);
         self.look = Some(look);
-        if closed && self.widgets.claude_notices {
-            // One may have waited for the popup to close.
-            crate::claude::recheck();
-        }
         self.sync_mirrors(gfx);
-        self.sync_music_meter();
-        self.progress_tick(gfx)?;
         Ok(())
     }
 
@@ -1085,29 +797,6 @@ impl MenuBar {
                 y: self.bounds.bottom,
             }),
         ))
-    }
-
-    /// Whether the bar is on screen now.
-    /// Where the mascot can walk in the bar now, with the bar's scale: the
-    /// primary bar's free stretch while it shows, with no popup open.
-    pub fn walkway(&self) -> Option<(RECT, f32)> {
-        let look = self.look.as_ref()?;
-        (self.mirror.is_none()
-            && self.shown()
-            && self.hide_until.is_none()
-            && self.panel.is_none()
-            && self.walk_span.width() > 0.0)
-            .then(|| {
-                (
-                    RECT {
-                        left: self.bounds.left + self.walk_span.left as i32,
-                        top: self.bounds.top,
-                        right: self.bounds.left + self.walk_span.right as i32,
-                        bottom: self.bounds.bottom,
-                    },
-                    look.scale,
-                )
-            })
     }
 
     /// The bar's window: what keeps the mascot above it while it walks there.
@@ -1194,13 +883,6 @@ impl MenuBar {
     }
 }
 
-/// How much longer a track its player no longer reports stays shown, after
-/// `gone_for` without one; `None` once the gap has lasted `TRACK_GAP`.
-pub(super) fn track_gap_left(gone_for: Duration) -> Option<Duration> {
-    TRACK_GAP
-        .checked_sub(gone_for)
-        .filter(|left| !left.is_zero())
-}
 
 fn should_poll_input(shown: bool, is_mirror: bool, has_indicator: bool) -> bool {
     shown && !is_mirror && has_indicator

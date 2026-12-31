@@ -99,32 +99,14 @@ impl App {
         // Keep the active-area boundary aligned with the icons as they grow.
         let rise = stage.icon * (stage.magnifier.max_scale - 1.0) * self.amount.value;
         let (along, across) = stage.to_dock(point);
-        // The fixed cards occupy the same Dock input bounds, but must never
-        // start icon magnification when Windows routes a move here.
-        let over_cards = stage.places.all().any(|p| {
-            let start = stage
-                .to_dock(POINT {
-                    x: p.bounds.left,
-                    y: p.bounds.top,
-                })
-                .0;
-            let end = stage
-                .to_dock(POINT {
-                    x: p.bounds.right,
-                    y: p.bounds.bottom,
-                })
-                .0;
-            along >= start.min(end)
-        });
         if self.hovering && across < -rise - LEAVE_HALO * stage.scale {
             return self.on_mouse_leave();
         }
 
         self.cursor = along;
-        let amount = if over_cards { 0.0 } else { 1.0 };
+        let amount = 1.0;
         if !self.hovering || self.amount.target != amount || self.slide.target != 0.0 {
-            // Every part of the reveal strip opens the Dock. The cards' tail
-            // holds it open without magnifying apps; it is not a pointer exit.
+            // Every part of the reveal strip opens the Dock.
             self.hovering = true;
             self.amount.target = amount;
             self.slide.target = 0.0;
@@ -170,7 +152,7 @@ impl App {
                 HWND::default()
             }
         };
-        self.cards_after_menu(pointer);
+        let _ = pointer;
         if pointer == self.input {
             self.on_mouse_move()
         } else {
@@ -370,7 +352,6 @@ impl App {
                     None
                 }
             }
-            Role::Folder | Role::Trash => Some(Outside::Open(id)),
             Role::Separator => None,
         })
     }

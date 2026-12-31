@@ -72,16 +72,6 @@ impl Rig {
         let (columns, rows) = cells(character);
         let (sx, sy) = (size.0 / columns as f32, size.1 / rows as f32);
         let (center, shoulders, grips, low, high, width, plate, arm) = match character {
-            Character::Crab => (
-                11.0,
-                [(4.0, 9.2), (18.0, 9.2)],
-                [7.0, 15.0],
-                13.0,
-                10.9,
-                28.0,
-                3.6,
-                0.9,
-            ),
             Character::Cat => (
                 11.5,
                 [(6.2, 13.7), (17.0, 13.7)],
@@ -239,7 +229,6 @@ impl Rig {
 
 pub(crate) fn hand_color(character: Character) -> Color {
     let (r, g, b) = match character {
-        Character::Crab => (232, 116, 64),
         Character::Cat => (246, 170, 78),
         Character::Fox => (238, 112, 38),
         Character::Capybara => (226, 150, 86),
@@ -451,7 +440,6 @@ mod tests {
     fn bar_workouts_fit_the_real_bar_geometry_at_small_and_large_dpi() {
         use super::super::{Place, placement::Geometry};
         for character in [
-            Character::Crab,
             Character::Cat,
             Character::Fox,
             Character::Capybara,
@@ -472,15 +460,15 @@ mod tests {
                         },
                         scale,
                     );
-                    let rig = Rig::new(character, geometry.crab, geometry.turn.width);
+                    let rig = Rig::new(character, geometry.sprite, geometry.turn.width);
                     let (left, right) = rig.insets();
-                    assert!(left + geometry.crab.0 + right <= geometry.turn.width);
+                    assert!(left + geometry.sprite.0 + right <= geometry.turn.width);
                     for frame in 0..=132 {
                         let pose = rig.pose(frame as f32 / 132.0);
                         let bar = rig.bar(pose);
                         assert!(bar.Y >= 0.0, "{character:?}: plates above the sprite");
                         assert!(
-                            geometry.crab_top + bar.Y + rig.bar_size.1 <= height as f32 - 1.5,
+                            geometry.sprite_top + bar.Y + rig.bar_size.1 <= height as f32 - 1.5,
                             "{character:?}: plates below the menu bar"
                         );
                         for side in 0..2 {
@@ -503,7 +491,6 @@ mod tests {
     #[test]
     fn every_character_keeps_the_weights_below_its_face_and_above_the_floor() {
         for (character, face_bottom) in [
-            (Character::Crab, 9.0),
             (Character::Cat, 13.0),
             (Character::Fox, 13.0),
             (Character::Capybara, 12.0),
@@ -561,28 +548,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn workout_sprites_do_not_keep_the_resting_fists_or_crab_claws() {
-        let girl = workout_image(Character::Girl, Face::Neutral, 1);
-        for y in 22..25 {
-            for x in (8..12).chain(15..19) {
-                let at = (y * girl.width as usize + x) * 4;
-                let p = &girl.bgra[at..at + 4];
-                assert_ne!(
-                    p,
-                    &[210, 228, 255, 255],
-                    "resting girl fist remained under the animated hand"
-                );
-                assert_ne!(p, &[182, 202, 247, 255]);
-            }
-        }
-        let crab = workout_image(Character::Crab, Face::Neutral, 1);
-        for y in 5..9 {
-            for x in (0..3).chain(19..22) {
-                assert_eq!(crab.bgra[(y * crab.width as usize + x) * 4 + 3], 0);
-            }
-        }
-    }
     #[test]
     fn three_repetitions_keep_feet_planted_and_finish_with_the_weight_down() {
         let h = 58.0;

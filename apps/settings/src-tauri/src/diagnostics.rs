@@ -3,7 +3,9 @@
 //! dock froze, without the user's location or name. Nothing leaves the computer: the text goes to the
 //! clipboard, and the user decides where to paste it.
 
+use base64::Engine;
 use serde_json::Value;
+use std::path::{Component, Path, PathBuf};
 
 /// Settings that say where the user is. Their values are replaced, not
 /// dropped, so a report still shows that a location was set.
@@ -119,23 +121,20 @@ fn displays() -> String {
 
 fn config_json(redactor: &Redactor) -> String {
     let path = muelle_config::default_path();
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return "(no config.json yet: default settings)".to_owned();
-        }
-        Err(error) => return format!("(config.json could not be read: {:?})", error.kind()),
-    };
-    match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
-        Ok(value) => serde_json::to_string_pretty(&redactor.config(value))
+    match muelle_config::load(&path) {
+        Ok(Some(config)) => serde_json::to_value(&config)
+            .map(|value| {
+                serde_json::to_string_pretty(&redactor.config(value))
+                    .unwrap_or_else(|_| "(config.json could not be written out)".to_owned())
+            })
             .unwrap_or_else(|_| "(config.json could not be written out)".to_owned()),
-        // Unreadable JSON is itself a clue; its contents could hold anything,
-        // so only say where it broke.
-        Err(error) => format!(
+        Ok(None) => "(no config.json yet: default settings)".to_owned(),
+        Err(muelle_config::ConfigError::Parse { source, .. }) => format!(
             "(config.json is not valid JSON: line {}, column {})",
-            error.line(),
-            error.column()
+            source.line(),
+            source.column()
         ),
+        Err(_) => "(config.json could not be read)".to_owned(),
     }
 }
 
@@ -194,6 +193,153 @@ pub(crate) fn report(version: &str) -> String {
     )
 }
 
+
+/// Data entries that are caches, machine state or retired-feature leftovers,
+/// never part of an exported settings bundle.
+const EXPORT_EXCLUDED: [&str; 11] = [
+    "webview2",
+    "icons",
+    "dictionary",
+    "Shelf",
+    "claude",
+    "taskbar-original",
+    "desktop-icons",
+    "desktop-work-area",
+    "search-history.tsv",
+    "local-music.json",
+    "config.json.before-import",
+];
+const EXPORT_FILE_LIMIT: u64 = 64 * 1024 * 1024;
+const EXPORT_TOTAL_LIMIT: u64 = 256 * 1024 * 1024;
+
+fn export_excluded(relative: &Path) -> bool {
+    let Some(first) = relative.components().next() else {
+        return true;
+    };
+    let Component::Normal(first) = first else {
+        return true;
+    };
+    let first = first.to_string_lossy();
+    if EXPORT_EXCLUDED
+        .iter()
+        .any(|name| first.eq_ignore_ascii_case(name))
+    {
+        return true;
+    }
+    let name = relative
+        .file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    name.starts_with("config.json")
+        || name.ends_with(".log")
+        || name.ends_with(".lock")
+        || name.ends_with(".tmp")
+}
+
+fn collect_data(
+    root: &Path,
+    dir: &Path,
+    out: &mut serde_json::Map<String, Value>,
+    total: &mut u64,
+) -> Result<(), String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        let relative = path
+            .strip_prefix(root)
+            .map_err(|error| error.to_string())?
+            .to_path_buf();
+        if export_excluded(&relative) {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|error| error.to_string())?;
+        if kind.is_dir() {
+            collect_data(root, &path, out, total)?;
+        } else if kind.is_file() {
+            let size = entry.metadata().map_err(|error| error.to_string())?.len();
+            if size > EXPORT_FILE_LIMIT || total.saturating_add(size) > EXPORT_TOTAL_LIMIT {
+                continue;
+            }
+            *total += size;
+            let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+            let key = relative
+                .components()
+                .filter_map(|part| match part {
+                    Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            out.insert(
+                key,
+                Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn export_text() -> Result<String, String> {
+    let config = muelle_config::load(&muelle_config::default_path())
+        .map_err(|error| error.to_string())?
+        .unwrap_or_default();
+    let mut data = serde_json::Map::new();
+    let root = muelle_config::data_dir();
+    collect_data(&root, &root, &mut data, &mut 0)?;
+    serde_json::to_string(&serde_json::json!({
+        "muelleSettings": 1,
+        "config": config,
+        "data": data,
+    }))
+    .map_err(|error| error.to_string())
+}
+
+fn restore_data(data: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let root = muelle_config::data_dir();
+    let mut total = 0u64;
+    for (name, value) in data {
+        let relative = PathBuf::from(name.replace('\\', "/"));
+        if relative.components().any(|part| !matches!(part, Component::Normal(_)))
+            || export_excluded(&relative)
+        {
+            continue;
+        }
+        let Some(encoded) = value.as_str() else {
+            continue;
+        };
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|error| error.to_string())?;
+        if bytes.len() as u64 > EXPORT_FILE_LIMIT
+            || total.saturating_add(bytes.len() as u64) > EXPORT_TOTAL_LIMIT
+        {
+            continue;
+        }
+        total += bytes.len() as u64;
+        let target = root.join(&relative);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        std::fs::write(&target, bytes).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The data half of an exported bundle, if the pasted text is one.
+fn bundle_data(text: &str) -> Option<serde_json::Map<String, Value>> {
+    let value: Value = serde_json::from_str(text.trim().trim_start_matches('\u{feff}')).ok()?;
+    let map = value.as_object()?;
+    if map.get("muelleSettings")?.as_u64()? != 1 {
+        return None;
+    }
+    map.get("data")?.as_object().cloned()
+}
+
 /// The settings in pasted text: the JSON block of a "Copy diagnostics"
 /// report, or a whole config.json. Values the report removed are left out,
 /// and `%USERPROFILE%` points at this computer's profile again.
@@ -212,9 +358,15 @@ pub(crate) fn settings_from(
         }
         None => text,
     };
-    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(json.trim()) else {
+    let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(json.trim()) else {
         return Err("invalid".into());
     };
+    if map.get("muelleSettings").and_then(Value::as_u64) == Some(1) {
+        match map.remove("config") {
+            Some(Value::Object(config)) => map = config,
+            _ => return Err("invalid".into()),
+        }
+    }
     fn restore(value: Value, profile: Option<&str>) -> Value {
         match value {
             Value::String(text) => Value::String(match profile {
@@ -252,6 +404,9 @@ pub(crate) fn settings_from(
 pub async fn import_settings(text: String) -> Result<muelle_config::Config, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let profile = std::env::var("USERPROFILE").ok();
+        if let Some(data) = bundle_data(&text) {
+            restore_data(&data)?;
+        }
         let patch = settings_from(&text, profile.as_deref())?;
         let path = muelle_config::default_path();
         if path.exists() {
@@ -267,6 +422,15 @@ pub async fn import_settings(text: String) -> Result<muelle_config::Config, Stri
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Current settings plus portable data (mascots, wallpapers and the like)
+/// as one text bundle, for the front end to put on the clipboard.
+#[tauri::command]
+pub async fn export_settings() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(export_text)
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// The report as text, for the front end to put on the clipboard.
@@ -313,7 +477,7 @@ mod tests {
             "weatherLocation": { "latitudeE2": 4071, "longitudeE2": -7401 },
             "weatherAutoCity": { "label": "New York" },
             "weatherCity": null,
-            "menuBarMusicFolder": "C:/Users/Brandon/Music",
+            "shortcutsFolder": "C:/Users/Brandon/Music",
             "iconSize": 48,
         });
         let clean = redactor().config(config);
@@ -331,7 +495,7 @@ mod tests {
             clean["iconTileColors"],
             json!({ r"%USERPROFILE%\app.exe": "#ffffff" })
         );
-        assert_eq!(clean["menuBarMusicFolder"], json!("%USERPROFILE%/Music"));
+        assert_eq!(clean["shortcutsFolder"], json!("%USERPROFILE%/Music"));
         assert_eq!(clean["iconSize"], json!(48));
         let text = clean.to_string().to_lowercase();
         assert!(!text.contains("brandon") && !text.contains("4071") && !text.contains("new york"));
@@ -352,12 +516,12 @@ mod tests {
     fn a_pasted_report_imports_its_settings_without_the_removed_values() -> Result<(), String> {
         let report = "**Muelle:** 0.1.38\n<details><summary>config.json</summary>\n\n```json\n\
             {\"iconSize\": 64, \"weatherLocation\": \"<removed>\", \
-             \"menuBarMusicFolder\": \"%USERPROFILE%\\\\Music\"}\n```\n\n</details>\n";
+             \"shortcutsFolder\": \"%USERPROFILE%\\\\Music\"}\n```\n\n</details>\n";
         let settings = settings_from(report, Some(r"C:\Users\Ana"))?;
         assert_eq!(settings.get("iconSize"), Some(&json!(64)));
         assert!(!settings.contains_key("weatherLocation"));
         assert_eq!(
-            settings.get("menuBarMusicFolder"),
+            settings.get("shortcutsFolder"),
             Some(&json!(r"C:\Users\Ana\Music"))
         );
         Ok(())
@@ -387,4 +551,25 @@ mod tests {
         assert_eq!(replace_ignoring_case("aXbxc", "x", "-"), "a-b-c");
         assert_eq!(replace_ignoring_case("abc", "", "-"), "abc");
     }
+    #[test]
+    fn an_export_bundle_imports_its_settings_and_data_and_ignores_the_rest()
+    -> Result<(), String> {
+        let bundle = serde_json::json!({
+            "muelleSettings": 1,
+            "config": {"iconSize": 64, "menuBarIsland": true, "quotes": ["Hi"]},
+            "data": {"wallpapers/a.txt": "aGk=", "../evil.txt": "eA==", "Shelf/x.txt": "eA=="}
+        })
+        .to_string();
+        let settings = settings_from(&bundle, None)?;
+        assert_eq!(settings.get("iconSize"), Some(&json!(64)));
+        // Retired fields ride along in the patch but update_preferences drops
+        // keys the current Config no longer has.
+        let data = bundle_data(&bundle).ok_or("bundle data")?;
+        assert!(data.contains_key("wallpapers/a.txt"));
+        assert!(export_excluded(Path::new("../evil.txt")));
+        assert!(export_excluded(Path::new("Shelf/x.txt")));
+        assert!(!export_excluded(Path::new("wallpapers/a.txt")));
+        Ok(())
+    }
+
 }

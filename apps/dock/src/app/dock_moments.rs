@@ -1,54 +1,36 @@
-//! What the menu bar tells and the Dock tells without it: the mascot's
-//! reactions to the network, and Claude Code's notices.
+//! What the Dock tells without the menu bar: the mascot's reactions to the
+//! network.
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
-use muelle_config::DockWidget;
 use muelle_shell::status::{self, Network, NetworkWatch};
-use windows::Win32::{
-    Foundation::{HWND, POINT},
-    UI::WindowsAndMessaging::{KillTimer, SetTimer},
-};
+use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
-use super::{App, DOCK_NETWORK_TIMER, DOCK_NOTICE_TIMER, STATUS_NETWORK_CHANGED};
-use crate::{
-    claude::{self, Chime, Notice, Outlet},
-    dock_notice::NoticePopup,
-    dock_popup::Context,
-    mascot::{Act, Place},
-    menubar::{OFFLINE_GRACE, notice::POLL_MS},
-};
+use super::{App, DOCK_NETWORK_TIMER, STATUS_NETWORK_CHANGED};
+use crate::{mascot::Act, menubar::OFFLINE_GRACE};
 
 #[derive(Default)]
 pub(super) struct State {
-    /// Only without the status card, which has its own.
     network: Option<NetworkWatch>,
     online: Option<bool>,
     offline_since: Option<Instant>,
     offline_told: bool,
-    pub(super) notice: Option<NoticePopup>,
-    chime: Chime,
 }
 
 impl App {
     /// Starts or stops what has to be told here, as the settings are now.
     pub(super) fn sync_dock_moments(&mut self) {
         let told = self.tells_network();
-        if told && !self.config.dock_status {
+        if told {
             if self.dock_moments.network.is_none() {
                 self.dock_moments.network =
                     NetworkWatch::new(self.input.0 as isize, STATUS_NETWORK_CHANGED);
             }
-        } else {
-            self.dock_moments.network = None;
-        }
-        if told {
             self.watch_dock_network();
         } else {
+            self.dock_moments.network = None;
             self.forget_dock_network();
         }
-        self.show_claude_notice();
     }
 
     fn tells_network(&self) -> bool {
@@ -85,7 +67,7 @@ impl App {
                 }
             }
             if told {
-                self.perform_over_card(DockWidget::Status, Act::Online);
+                self.perform_on_dock(Act::Online);
             }
         } else if before == Some(true) {
             state.offline_since = Some(Instant::now());
@@ -108,103 +90,23 @@ impl App {
             unsafe {
                 let _ = KillTimer(Some(self.input), DOCK_NETWORK_TIMER);
             }
-            self.perform_over_card(DockWidget::Status, Act::Offline);
+            self.perform_on_dock(Act::Offline);
         }
     }
 
-    /// The mascot acts on the Dock's rim over `widget`'s card, or along the
-    /// whole Dock without it.
-    pub(super) fn perform_over_card(&mut self, widget: DockWidget, act: Act) {
+    /// The mascot acts along the Dock's rim.
+    pub(super) fn perform_on_dock(&mut self, act: Act) {
         if !self.can_perform() {
             return;
         }
-        if let Some(place) = self.rim_over_card(widget).or_else(|| self.dock_edge()) {
+        if let Some(place) = self.dock_edge() {
             self.perform(act, place);
         }
     }
 
-    fn rim_over_card(&self, widget: DockWidget) -> Option<Place> {
-        let stage = self.stage.as_ref()?;
-        let bounds = stage.places.get(widget)?.bounds;
-        let along = |x, y| stage.to_dock(POINT { x, y }).0;
-        let (a, b) = (
-            along(bounds.left, bounds.top),
-            along(bounds.right, bounds.bottom),
-        );
-        // Room for the mascot over the narrow cards of a side Dock.
-        let (middle, half) = ((a + b) / 2.0, ((a - b).abs() / 2.0).max(stage.icon * 1.5));
-        self.rim(middle - half, middle + half)
-    }
-
-    /// Shows, replaces or closes Claude Code's notice over the Dock. With a
-    /// menu bar, that one shows it.
-    pub(super) fn show_claude_notice(&mut self) {
-        let next = (self.menubar.is_none() && self.config.claude_notices())
-            .then(|| {
-                claude::next(if self.fullscreen {
-                    Outlet::Nowhere
-                } else {
-                    Outlet::Shown
-                })
-            })
-            .flatten();
-        let Some((notice, context)) = next.zip(self.notice_context()) else {
-            if self.dock_moments.notice.take().is_some() {
-                // SAFETY: A timer on our own window.
-                unsafe {
-                    let _ = KillTimer(Some(self.input), DOCK_NOTICE_TIMER);
-                }
-                self.queue_graphics_trim();
-            }
-            return;
-        };
-        self.sound_claude_notice(&notice);
-        let result = match &mut self.dock_moments.notice {
-            Some(shown) => shown.update(&self.gfx, context, notice),
-            None => NoticePopup::open(&self.gfx, context, notice).map(|shown| {
-                self.dock_moments.notice = Some(shown);
-                // SAFETY: A timer on our own window, ended with the notice.
-                unsafe {
-                    SetTimer(Some(self.input), DOCK_NOTICE_TIMER, POLL_MS, None);
-                }
-            }),
-        };
-        if let Err(error) = result {
-            crate::recovery::graphics_error(&error);
-            muelle_shell::log::line(&format!("aviso de Claude Code en el dock: {error:#}"));
-        }
-    }
-
-    /// For the notice on screen, in the bar or over the Dock.
-    pub(super) fn sound_claude_notice(&mut self, notice: &Notice) {
-        let audible = self.config.claude_notice_sound() && !self.notifications_silenced();
-        self.dock_moments.chime.shown(notice, audible);
-    }
-
-    /// Over the middle of the Dock.
-    fn notice_context(&self) -> Option<Context> {
-        let stage = self.stage.as_ref()?;
-        Some(Context {
-            anchor: stage.rest_zone,
-            screen: stage.key.screen,
-            edge: stage.frame.edge,
-            scale: stage.scale,
-            look: stage.key.look,
-            dark: self.config.menu_bar_island_dark_popups,
-        })
-    }
-
-    pub(super) fn handle_dock_notice_event(&mut self, hwnd: HWND, x: f32, y: f32) -> Result<()> {
-        let pressed = self
-            .dock_moments
-            .notice
-            .as_ref()
-            .filter(|shown| shown.hwnd() == hwnd)
-            .and_then(|shown| shown.pressed(x, y).cloned());
-        if let Some(notice) = pressed {
-            claude::open(&notice);
-            self.show_claude_notice();
-        }
+    /// The network watcher fired.
+    pub(super) fn dock_network_changed(&mut self) -> anyhow::Result<()> {
+        self.watch_dock_network();
         Ok(())
     }
 }

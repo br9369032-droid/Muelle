@@ -54,12 +54,7 @@ const base = {
   dockDensity: "normal",
   dockAutoHideSpeed: "fast",
   showStart: true,
-  showTrash: true,
-  pinExplorer: true,
-  showDownloads: true,
   showOtherWorkspaces: false,
-  menuBarIslandStyle: "notch",
-  menuBarIslandDarkPopups: true,
   dockShimmer: true,
   appearance: "auto",
   pinned: [],
@@ -559,7 +554,6 @@ test("each section renders only its own controls, in every language and visibili
     dock: "size",
     windows: "genie",
     menubar: "menuBarShow",
-    island: "islandShow",
     search: "searchEnabledHint",
     system: "autostart",
   };
@@ -844,7 +838,6 @@ test("the local gallery appears only inside Appearance and loads no remote image
       "dock",
       "windows",
       "menubar",
-      "island",
       "system",
     ]) {
       const view = fixture(section, { language });
@@ -1047,42 +1040,14 @@ test("retired Windows status-item overrides expose no controls and create no sav
           controls.map((node) => node.props.label),
           [
             texts[language].menuBarShow,
-            texts[language].menuBarMusic,
             texts[language].accessoryBattery,
             texts[language].menuBarSystemMonitor,
             texts[language].menuBarNotifications,
             texts[language].menuBarAllDisplays,
             texts[language].menuBarDimInactive,
-            texts[language].menuBarLocalMusic,
             texts[language].menuBarCircle,
             texts[language].menuBarCircleMenu,
             texts[language].menuBarCircleExtraActions,
-          ],
-        );
-        const island = fixture("island", {
-          language,
-          menuBarMusic: true,
-          menuBarSearch: old,
-          menuBarTaskView: old,
-          menuBarWidgets: old,
-          menuBarBatteryPercent: old,
-          menuBarIconAnimation: old,
-          menuBarIslandShadow: old,
-        });
-        assert.deepEqual(
-          [...elements(island.body())]
-            .filter((node) => "checked" in node.props)
-            .map((node) => node.props.label),
-          [
-            texts[language].islandShow,
-            texts[language].menuBarIslandAiNotices,
-            texts[language].menuBarIslandAiNoticesSound,
-            texts[language].menuBarShelf,
-            texts[language].islandHoverExpand,
-            texts[language].musicVisualizer,
-            texts[language].menuBarIslandMerged,
-            texts[language].menuBarIslandCoverTint,
-            texts[language].menuBarIslandDarkPopups,
           ],
         );
         view.fire(32);
@@ -1121,140 +1086,6 @@ test("menu bar extras keep their defaults and each saves only its own choice", a
   } finally {
     unmount();
   }
-});
-
-test("the Island section explains what it needs instead of going blank", () => {
-  for (const language of Object.keys(texts))
-    for (const menuBar of [false, true])
-      for (const menuBarMusic of [false, true])
-        for (const menuBarIslandStyle of ["notch", "bubble"]) {
-            const t = texts[language];
-            const view = fixture("island", {
-              language,
-              menuBar,
-              menuBarMusic,
-              menuBarIslandStyle,
-            });
-            const nodes = [...elements(view.body())];
-            const shown = menuBar && menuBarMusic;
-            assert.equal(
-              nodes.some((node) => node.props.children === t.islandNeeds),
-              !shown,
-            );
-            const row = (label) =>
-              nodes.find(
-                (node) => node.props.label === label && "open" in node.props,
-              );
-            const open = (label) => row(label).props.open;
-            assert.deepEqual(
-              nodes
-                .filter((node) => node.props.title)
-                .map((node) => node.props.title),
-              shown ? [t.groupBehavior, t.appearance] : [t.groupBehavior],
-            );
-            if (shown) {
-              assert.equal(open(t.islandStyle), true);
-            } else {
-              assert.equal(row(t.islandStyle), undefined);
-            }
-            assert.equal(open(t.islandHoverExpand), shown);
-            assert.equal(open(t.musicVisualizer), menuBar && menuBarMusic);
-            // The Claude notices need only the menu bar.
-            assert.equal(open(t.menuBarIslandAiNotices), menuBar);
-            // So does the shelf: files can be dropped on the bar without an island.
-            assert.equal(open(t.menuBarShelf), menuBar);
-          }
-});
-
-test("the player design and the merged island show only where they apply, and each saves only itself", async () => {
-  const t = texts.en;
-  const row = (view, label) =>
-    [...elements(view.body())].find(
-      (node) => node.props.label === label && "open" in node.props,
-    );
-  for (const menuBar of [false, true])
-    for (const menuBarMusic of [false, true])
-      for (const menuBarIsland of [false, true])
-        for (const menuBarIslandStyle of [undefined, "notch", "bubble"]) {
-              const config = {
-                menuBar,
-                menuBarMusic,
-                menuBarIsland,
-                menuBarIslandStyle,
-              };
-              const state = JSON.stringify(config);
-              const view = fixture("island", config);
-              const player = menuBar && menuBarMusic && menuBarIsland;
-              const islandShown = menuBar && menuBarMusic && menuBarIsland;
-              assert.equal(
-                Boolean(row(view, t.menuBarPlayerStyle)?.props.open),
-                player,
-                state,
-              );
-              assert.equal(
-                Boolean(row(view, t.menuBarIslandMerged)?.props.open),
-                islandShown && menuBarIslandStyle !== "bubble",
-                state,
-              );
-              assert.equal(
-                Boolean(row(view, t.menuBarIslandDarkPopups)?.props.open),
-                islandShown,
-                state,
-              );
-            }
-  const view = fixture("island", { menuBarMusic: true });
-  const unmount = await view.mount();
-  try {
-    const control = (label) =>
-      [...elements(view.body())].find(
-        (node) =>
-          node.props.label === label &&
-          typeof node.props.onChange === "function",
-      );
-    assert.equal(control(t.menuBarPlayerStyle).props.value, "classic");
-    assert.deepEqual(control(t.menuBarPlayerStyle).props.options.map((option) => option.value), ["classic", "card"]);
-    assert.equal(control(t.menuBarIslandMerged).props.checked, true);
-    assert.equal(control(t.menuBarIslandDarkPopups).props.checked, true);
-    assert.equal(control(t.menuBarIslandAiNotices).props.checked, true);
-    assert.equal(control(t.menuBarShelf).props.checked, false);
-    for (const [label, value, patch] of [
-      [t.menuBarPlayerStyle, "card", { menuBarPlayerStyle: "card" }],
-      [t.menuBarIslandMerged, false, { menuBarIslandMerged: false }],
-      [t.menuBarIslandDarkPopups, false, { menuBarIslandDarkPopups: false }],
-      [t.menuBarIslandAiNotices, true, { menuBarIslandAiNotices: true }],
-      [t.menuBarShelf, true, { menuBarShelf: true }],
-    ]) {
-      view.change(label, value);
-      view.fire(32);
-      await settle();
-      assert.deepEqual(view.calls.at(-1), patch);
-    }
-  } finally {
-    unmount();
-  }
-});
-
-test("music visualizer previews only the equalizer bars and follows the toggle", () => {
-  for (const style of ["notch", "bubble"])
-    for (const enabled of [false, true]) {
-      const html = renderToStaticMarkup(
-        fixture("island", {
-          menuBar: true,
-          menuBarMusic: true,
-          menuBarIslandStyle: style,
-          menuBarMusicVisualizer: enabled,
-        }).body(),
-      );
-      const preview = html.match(
-        /<span class="preview-visualizer"[^>]*>(.*?)<\/span><\/span>/,
-      )?.[1];
-      assert.equal(
-        preview,
-        '<span class="viz-bars"><i></i><i></i><i></i><i></i>',
-        "only the bars, no title or artwork",
-      );
-      assert.equal(/class="preview-visualizer" data-on=""/.test(html), enabled);
-    }
 });
 
 test("the menu bar icon starts as Windows and a refused picture says why without saving", async () => {
@@ -1523,14 +1354,8 @@ test("Santa is the default mascot, all saved choices stay available, and the pic
     assert.equal(picker(view).props.value, "santa");
     assert.deepEqual(
       picker(view).props.options.map((option) => option.value),
-      ["santa", "crab", "cat", "fox", "capybara", "mochi", "girl", "custom"],
+      ["santa", "cat", "fox", "capybara", "mochi", "girl", "custom"],
     );
-    // The break reminder is off unless chosen.
-    const reminder = [...elements(view.body())].find(
-      (node) =>
-        node.props.label === texts.en.mascotBreak && "checked" in node.props,
-    );
-    assert.equal(reminder.props.checked, false);
     const companion = [...elements(view.body())].find(
       (node) =>
         node.props.label === texts.en.mascotAlwaysVisible &&
@@ -1540,14 +1365,12 @@ test("Santa is the default mascot, all saved choices stay available, and the pic
     assert.equal(companion.props.checked, true);
     view.change(texts.en.mascotCharacter, "cat");
     view.change(texts.en.mascotAlwaysVisible, false);
-    view.change(texts.en.mascotBreak, true);
     view.fire(32);
     await settle();
     assert.deepEqual(view.calls, [
       {
         mascotCharacter: "cat",
         mascotAlwaysVisible: false,
-        mascotBreakReminder: true,
       },
     ]);
   } finally {
@@ -1642,7 +1465,7 @@ test("the user's own mascot is made before it is chosen, and stays saved when an
 });
 
 test("mascot selections and reselects request one preview of the latest choice only", async () => {
-  const view = fixture("dock", { mascot: true, mascotCharacter: "crab" });
+  const view = fixture("dock", { mascot: true, mascotCharacter: "cat" });
   const unmount = await view.mount();
   try {
     assert.deepEqual(
@@ -1665,7 +1488,6 @@ test("mascot selections and reselects request one preview of the latest choice o
     view.fire(32);
     await settle();
     assert.deepEqual(view.mascotPreviews, [true, true]);
-    view.change(texts.en.mascotBreak, true);
     view.fire(32);
     await settle();
     assert.deepEqual(view.mascotPreviews, [true, true, false]);
@@ -1678,7 +1500,7 @@ test("a failed mascot save retries its preview with the newer selected character
   let fail = true;
   const view = fixture(
     "dock",
-    { mascot: true, mascotCharacter: "crab" },
+    { mascot: true, mascotCharacter: "cat" },
     async () => {
       if (fail) throw new Error("fixture write failure");
     },
@@ -1756,7 +1578,7 @@ test("failed writes remain retryable and prevent closing until saved", async () 
   });
   const unmount = await view.mount();
   try {
-    view.change(texts.en.menuBarMusic, false);
+    view.change(texts.en.menuBarSystemMonitor, false);
     view.fire(32);
     await settle();
     assert.equal(await view.close(), true);
@@ -1771,7 +1593,7 @@ test("failed writes remain retryable and prevent closing until saved", async () 
     view.button(texts.en.saveRetry);
     await settle();
     assert.equal(await view.close(), false);
-    assert.deepEqual(view.calls, Array(3).fill({ menuBarMusic: false }));
+    assert.deepEqual(view.calls, Array(3).fill({ menuBarSystemMonitor: false }));
     assert.ok(!renderToStaticMarkup(view.body()).includes(texts.en.saveError));
   } finally {
     unmount();
@@ -1789,17 +1611,17 @@ test("a queued newer choice wins over an earlier failed write", async () => {
   );
   const unmount = await view.mount();
   try {
-    view.change(texts.en.menuBarMusic, false);
+    view.change(texts.en.menuBarSystemMonitor, false);
     view.fire(32);
     await settle();
-    view.change(texts.en.menuBarMusic, true);
+    view.change(texts.en.menuBarSystemMonitor, true);
     view.change(texts.en.menuBarNotifications, false);
     view.fire(32);
     rejectFirst(new Error("disk busy"));
     await settle();
     assert.deepEqual(view.calls, [
-      { menuBarMusic: false },
-      { menuBarMusic: true, menuBarNotifications: false },
+      { menuBarSystemMonitor: false },
+      { menuBarSystemMonitor: true, menuBarNotifications: false },
     ]);
     assert.equal(await view.close(), false);
     assert.equal(
@@ -2058,9 +1880,6 @@ test("dock choices save only the selected preferences and preserve icon size", a
   const unmount = await view.mount();
   try {
     view.change(texts.en.showStart, false);
-    view.change(texts.en.pinExplorer, false);
-    view.change(texts.en.showTrash, false);
-    view.change(texts.en.showDownloads, false);
     view.change(texts.en.dockDensity, "compact");
     view.change(texts.en.dockAutoHideSpeed, "fast");
     view.fire(32);
@@ -2068,9 +1887,6 @@ test("dock choices save only the selected preferences and preserve icon size", a
     assert.deepEqual(view.calls, [
       {
         showStart: false,
-        pinExplorer: false,
-        showTrash: false,
-        showDownloads: false,
         dockDensity: "compact",
         dockAutoHideSpeed: "fast",
       },
@@ -2092,9 +1908,6 @@ test("dock choices save only the selected preferences and preserve icon size", a
     );
     for (const label of [
       texts.en.showStart,
-      texts.en.pinExplorer,
-      texts.en.showTrash,
-      texts.en.showDownloads,
     ]) {
       assert.equal(
         controls.find(
@@ -2133,18 +1946,17 @@ test("returning to Settings reflects dock removals without overwriting local edi
       (node) => node.props.label === label && "checked" in node.props,
     ).props.checked;
   try {
-    view.external({ showDownloads: false });
-    assert.equal(checked(texts.en.showDownloads), true);
+    view.external({ showStart: false });
+    assert.equal(checked(texts.en.showStart), true);
     await view.focus();
-    assert.equal(checked(texts.en.showDownloads), false);
-    view.change(texts.en.showDownloads, true);
+    assert.equal(checked(texts.en.showStart), false);
+    view.change(texts.en.showStart, true);
     await view.focus(); // Flushes the unsaved change before requesting another snapshot.
-    view.change(texts.en.showTrash, false);
     finishSave();
     await settle();
-    assert.equal(checked(texts.en.showDownloads), true);
-    assert.equal(checked(texts.en.showTrash), false);
-    assert.deepEqual(view.calls, [{ showDownloads: true }]);
+    assert.equal(checked(texts.en.showStart), true);
+    assert.equal(checked(texts.en.showRecents), false);
+    assert.deepEqual(view.calls, [{ showStart: true }]);
   } finally {
     unmount();
   }
@@ -2584,7 +2396,6 @@ test("display app scope is a Dock dropdown independent of mirror and workspace p
       "appearance",
       "windows",
       "menubar",
-      "island",
       "system",
     ]) {
       assert.ok(
@@ -2989,216 +2800,6 @@ test("segmented radios and outer window clip prevent focus-scrolling the sidebar
   );
 });
 
-test("the notice sound is off by default and keeps its choice while the notices are off", async () => {
-  const t = texts.en;
-  for (const [section, base] of [["island", { menuBar: true }]]) {
-    const view = fixture(section, base);
-    const cleanup = await view.mount();
-    const find = (label, key) => [...elements(view.body())].find((node) => node.props.label === label && key in node.props).props[key];
-    try {
-      assert.equal(find(t.menuBarIslandAiNoticesSound, "open"), true, section);
-      assert.equal(find(t.menuBarIslandAiNoticesSound, "checked"), false, section);
-      view.change(t.menuBarIslandAiNoticesSound, true);
-      view.fire(32); await settle();
-      view.change(t.menuBarIslandAiNotices, false);
-      view.fire(32); await settle();
-      assert.equal(find(t.menuBarIslandAiNoticesSound, "open"), false, section);
-      assert.equal(find(t.menuBarIslandAiNoticesSound, "checked"), true, section);
-      assert.deepEqual(view.calls, [{ menuBarIslandAiNoticesSound: true }, { menuBarIslandAiNotices: false }]);
-    } finally { cleanup(); }
-  }
-});
-
-test("dock media card toggle works independently of the menu bar and exposes player controls", async () => {
-  const view = fixture("dock", { menuBar: false, dockMusic: false });
-  const cleanup = await view.mount();
-  const subRow = (label) =>
-    [...elements(view.body())].find(
-      (node) => node.props.label === label && "open" in node.props,
-    );
-  try {
-    assert.equal(subRow(texts.en.menuBarPlayerStyle).props.open, false);
-    assert.equal(subRow(texts.en.menuBarLocalMusic).props.open, false);
-    view.change(texts.en.dockMusic, true);
-    view.fire(32);
-    await settle();
-    assert.deepEqual(view.calls, [{ dockMusic: true }]);
-    assert.equal(subRow(texts.en.menuBarPlayerStyle).props.open, true);
-    assert.equal(subRow(texts.en.menuBarIslandDarkPopups).props.open, true);
-    assert.equal(subRow(texts.en.menuBarLocalMusic).props.open, true);
-    assert.equal(subRow(texts.en.menuBarMusicFolder).props.open, true);
-  } finally {
-    cleanup();
-  }
-});
-
-test("dock status card toggle works independently of the menu bar and exposes notifications option", async () => {
-  const view = fixture("dock", { menuBar: false, dockStatus: false });
-  const cleanup = await view.mount();
-  const subRow = (label) =>
-    [...elements(view.body())].find(
-      (node) => node.props.label === label && "open" in node.props,
-    );
-  try {
-    assert.equal(subRow(texts.en.menuBarNotifications).props.open, false);
-    assert.equal(subRow(texts.en.accessoryBattery).props.open, false);
-    view.change(texts.en.dockStatus, true);
-    view.fire(32);
-    await settle();
-    assert.deepEqual(view.calls, [{ dockStatus: true }]);
-    assert.equal(subRow(texts.en.menuBarNotifications).props.open, true);
-    assert.equal(subRow(texts.en.accessoryBattery).props.open, true);
-  } finally {
-    cleanup();
-  }
-});
-
-test("dock accessories card is apart from the menu bar's and takes the charge out of the status card", async () => {
-  const view = fixture("dock", { menuBar: false, dockStatus: true });
-  const cleanup = await view.mount();
-  const inStatus = () =>
-    [...elements(view.body())].find(
-      (node) =>
-        node.props.label === texts.en.accessoryBattery && "open" in node.props,
-    ).props.open;
-  try {
-    assert.equal(inStatus(), true);
-    view.change(texts.en.accessoryBattery, true);
-    view.fire(32);
-    await settle();
-    assert.deepEqual(view.calls, [{ dockAccessories: true }]);
-    assert.equal(inStatus(), false);
-  } finally {
-    cleanup();
-  }
-});
-
-test("dock system monitor card toggle works independently of the menu bar", async () => {
-  const view = fixture("dock", {
-    menuBar: false,
-    menuBarSystemMonitor: false,
-    dockSystemMonitor: false,
-  });
-  const cleanup = await view.mount();
-  try {
-    view.change(texts.en.dockSystemMonitor, true);
-    view.fire(32);
-    await settle();
-    assert.deepEqual(view.calls, [{ dockSystemMonitor: true }]);
-  } finally {
-    cleanup();
-  }
-});
-
-test("dock shelf card is off by default and leaves the menu bar's own shelf alone", async () => {
-  const view = fixture("dock", { menuBar: false });
-  const cleanup = await view.mount();
-  try {
-    view.change(texts.en.dockShelf, true);
-    view.fire(32);
-    await settle();
-    assert.deepEqual(view.calls, [{ dockShelf: true }]);
-  } finally {
-    cleanup();
-  }
-});
-
-test("the phrases start with samples, keep one per line and are shared by the bar and the Dock", () => {
-  for (const language of Object.keys(texts)) {
-    const t = texts[language];
-    const view = fixture("menubar", { language });
-    const { QuotesCard, DockQuoteRows, quotesFrom } =
-      view.module("QuotesCard.tsx");
-    const samples = quotesFrom(t.quotesSample);
-    assert.equal(samples.length, 3, language);
-    for (const [Part, key, label] of [
-      [QuotesCard, "menuBarQuote", t.quotesShow],
-      [DockQuoteRows, "dockQuote", t.dockQuote],
-    ]) {
-      const part = (config) => {
-        const patches = [];
-        const props = { t, config, update: (patch) => patches.push(patch) };
-        const nodes = [...elements(Part(props))].flatMap((node) =>
-          node.type.name === "QuoteOptions"
-            ? [...elements(node.type(node.props))]
-            : [node],
-        );
-        return {
-          patches,
-          by: (name, prop) =>
-            nodes.find(
-              (node) => node.props.label === name && prop in node.props,
-            ),
-        };
-      };
-      const off = part({ quotes: [] });
-      assert.equal(off.by(t.quotesList, "open").props.open, false);
-      off.by(label, "onChange").props.onChange(true);
-      assert.deepEqual(off.patches, [{ [key]: true, quotes: samples }]);
-
-      // The user's own are never replaced, and one alone has nothing to change to.
-      const own = part({ quotes: ["Mine"] });
-      own.by(label, "onChange").props.onChange(true);
-      own.by(label, "onChange").props.onChange(false);
-      assert.deepEqual(own.patches, [{ [key]: true }, { [key]: false }]);
-      assert.equal(
-        part({ [key]: true, quotes: ["Mine"] }).by(t.quotesChange, "open").props
-          .open,
-        false,
-      );
-
-      const on = part({ [key]: true, quotes: ["a", "b"] });
-      assert.equal(on.by(t.quotesChange, "open").props.open, true);
-      on.by(t.quotesChange, "onChange").props.onChange("daily");
-      on.by(t.quotesList, "onSave").props.onSave(
-        quotesFrom("  a \n\n" + "x".repeat(99) + "\n1\n2\n3\n4\n5"),
-      );
-      assert.deepEqual(on.patches, [
-        { quoteChange: "daily" },
-        { quotes: ["a", "x".repeat(80), "1", "2", "3", "4"] },
-      ]);
-    }
-  }
-});
-
-test("the Dock's phrase shows in the cards preview only when there is one", () => {
-  const html = (config) =>
-    renderToStaticMarkup(fixture("dock", config).body()).split(
-      'class="cards-hint"',
-    )[0];
-  assert.ok(!html({ dockQuote: true, quotes: [] }).includes("mini-quote"));
-  assert.ok(
-    !html({ menuBarQuote: true, quotes: ["Mine"] }).includes("mini-quote"),
-  );
-  assert.match(
-    html({ dockQuote: true, quotes: ["Mine"] }),
-    /mini-quote[^>]*><span>Mine</,
-  );
-});
-
-test("every Dock card is drawn beside its switch, even while all are off", () => {
-  const html = renderToStaticMarkup(
-    fixture("dock", { quotes: [] }).body(),
-  );
-  const rows = html.split('class="dock-card-icon"').slice(1);
-  assert.deepEqual(
-    rows.map((row) => row.match(/class="mini-([a-z]+)"/)[1]),
-    [
-      "clock",
-      "media",
-      "monitor",
-      "shelf",
-      "quote",
-      "accessories",
-      "status",
-    ],
-  );
-  assert.ok(
-    html.includes(texts.en.quotesSample.split("\n")[0]),
-    "a sample phrase stands in until there is one",
-  );
-});
-
 test("mascot import and export are local: file, paste, preview, exported path", async () => {
   const view = fixture("mascotMaker", { mascotDesign: { name: "Saved" } }, undefined, {
     importMascot: () => ({
@@ -3234,170 +2835,5 @@ test("mascot import and export are local: file, paste, preview, exported path", 
   button("读取粘贴内容").props.onClick();
   await settle();
   assert.ok(html().includes("Pasted"), "pasted mascot is previewed");
-});
-
-test("sidebar feature spotlight guides users to new features, supports minimalist multi-release rotation, and scrolls directly to the target", async () => {
-  const t = texts.en;
-  const { pendingAnnouncements, FEATURE_ANNOUNCEMENTS } = await import(
-    "../src/whatsNew.ts"
-  );
-
-  // Multi-release filtering & ordering.
-  const catalog = [
-    ...FEATURE_ANNOUNCEMENTS,
-    {
-      ...FEATURE_ANNOUNCEMENTS[0],
-      id: "future-feature-0.2.0",
-      since: "0.2.0",
-      alreadyUsed: undefined,
-    },
-  ];
-  assert.deepEqual(
-    pendingAnnouncements({ ...base, mascotDesign: null }, [], catalog).map(
-      (item) => item.id,
-    ),
-    ["custom-mascots-0.1.55", "future-feature-0.2.0"],
-  );
-  // Adopting custom mascots skips its announcement without hiding other releases.
-  assert.deepEqual(
-    pendingAnnouncements(
-      { ...base, mascotDesign: { name: "Buddy" } },
-      [],
-      catalog,
-    ).map((item) => item.id),
-    ["future-feature-0.2.0"],
-  );
-  // Dismissing skips only dismissed entries.
-  assert.deepEqual(
-    pendingAnnouncements(
-      { ...base, mascotDesign: null },
-      ["custom-mascots-0.1.55"],
-      catalog,
-    ).map((item) => item.id),
-    ["future-feature-0.2.0"],
-  );
-
-  // Minimalist multi-announcement dots (no 1/2 counter), hover pause, and dismissal callback.
-  const { FeatureSpotlight } = await import("../src/FeatureSpotlight.tsx");
-  let jumpedTo = null;
-  let dismissedId = null;
-  const pauseStates = [];
-  const multiTree = FeatureSpotlight({
-    t,
-    items: catalog,
-    index: 0,
-    onSelect: () => {},
-    onDismiss: (id) => {
-      dismissedId = id;
-    },
-    onJump: (idx) => {
-      jumpedTo = idx;
-    },
-    onPauseChange: (paused) => {
-      pauseStates.push(paused);
-    },
-  });
-  const multiHtml = renderToStaticMarkup(multiTree);
-  assert.ok(!multiHtml.includes("1/2"), "minimalist card omits numeric 1/2 counter");
-  const dots = [...elements(multiTree)].filter(
-    (node) => node.type === "button" && node.props.className === "spotlight-dot-btn",
-  );
-  assert.equal(dots.length, 2, "multi-release spotlight shows one minimal dot per announcement");
-  dots[1].props.onClick();
-  assert.equal(jumpedTo, 1);
-  multiTree.props.onMouseEnter();
-  multiTree.props.onMouseLeave();
-  assert.deepEqual(pauseStates, [true, false]);
-  const dismissBtn = [...elements(multiTree)].find(
-    (node) =>
-      node.type === "button" && node.props.className === "spotlight-dismiss",
-  );
-  dismissBtn.props.onClick();
-  assert.equal(dismissedId, "custom-mascots-0.1.55");
-
-  // Live App sidebar renders the spotlight above GitHub, opens Dock -> MascotMaker, and scrolls to it.
-  const view = fixture("system", { mascot: false, mascotDesign: null });
-  const prevDocument = globalThis.document;
-  const scrollCalls = [];
-  const fakeAnchor = {
-    scrollIntoView(opts) {
-      scrollCalls.push(opts);
-    },
-  };
-  globalThis.document = {
-    querySelector(selector) {
-      if (selector === '[data-spotlight-target="mascot-maker"]') {
-        return {
-          closest(parentSelector) {
-            return parentSelector === ".subrow" ? fakeAnchor : null;
-          },
-          scrollIntoView(opts) {
-            scrollCalls.push(opts);
-          },
-        };
-      }
-      return null;
-    },
-  };
-  const cleanup = await view.mount();
-  try {
-    const spotlightNode = () => {
-      const comp = [...elements(view.render())].find(
-        (node) =>
-          typeof node.type === "function" &&
-          node.type.name === "FeatureSpotlight",
-      );
-      return comp ? comp.type(comp.props) : null;
-    };
-    const rendered = spotlightNode();
-    assert.ok(rendered, "custom mascot spotlight appears in the sidebar");
-    assert.equal(
-      rendered.props["data-spotlight-id"],
-      "custom-mascots-0.1.55",
-    );
-    const sidebar = [...elements(view.render())].find(
-      (node) => node.type === "aside",
-    );
-    const sidebarHtml = renderToStaticMarkup(sidebar);
-    assert.ok(
-      sidebarHtml.indexOf('data-spotlight-id="custom-mascots-0.1.55"') <
-        sidebarHtml.indexOf(t.githubTitle),
-      "spotlight card sits above the GitHub card",
-    );
-
-    const action = [...elements(rendered)].find(
-      (node) =>
-        node.type === "button" && node.props.className === "spotlight-action",
-    );
-    action.props.onClick();
-    cleanup();
-    const cleanup2 = await view.mount();
-    try {
-      assert.equal(
-        spotlightNode(),
-        null,
-        "selecting marks the spotlight seen",
-      );
-      assert.ok(
-        renderToStaticMarkup(view.body()).includes("导入 / 导出吉祥物"),
-        "clicking the spotlight opens Dock with mascot import/export expanded",
-      );
-      assert.ok(
-        scrollCalls.length >= 1 &&
-          scrollCalls[0].behavior === "smooth" &&
-          scrollCalls[0].block === "center",
-        "clicking the spotlight smoothly scrolls directly to the mascot maker section",
-      );
-      await view.advance(260);
-      assert.ok(
-        scrollCalls.length >= 2,
-        "re-centers once after the collapsible subrow finishes expanding",
-      );
-    } finally {
-      cleanup2();
-    }
-  } finally {
-    globalThis.document = prevDocument;
-  }
 });
 

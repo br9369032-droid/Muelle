@@ -178,14 +178,14 @@ fn persistent_replacement_failure_reports_the_cause_and_preserves_saved_preferen
     let initial = Config::default();
     save(&path, &initial)?;
     let reader = File::options().read(true).share_mode(3).open(&path)?;
-    let patch = || serde_json::Map::from_iter([("dockClock".into(), true.into())]);
+    let patch = || serde_json::Map::from_iter([("bounceOnOpen".into(), true.into())]);
     let error = update_preferences(&path, patch())
         .err()
         .ok_or("replacement must fail while the reader holds the saved file")?;
     assert!(error.to_string().contains("(os error 5)"));
     assert_eq!(load(&path)?, Some(initial));
     drop(reader);
-    assert!(update_preferences(&path, patch())?.dock_clock);
+    assert!(update_preferences(&path, patch())?.bounce_on_open);
     Ok(())
 }
 
@@ -254,7 +254,6 @@ fn load_should_give_older_files_the_new_behavior_defaults() {
     let config = load(&path).ok().flatten().unwrap_or_default();
     assert_eq!(config.icon_size, 56);
     assert!(config.show_indicators && config.show_recents && config.bounce_on_open);
-    assert!(config.menu_bar_music);
     assert!(!config.accessory_battery);
     assert!(!config.show_minimized);
     assert!(config.jump_lists);

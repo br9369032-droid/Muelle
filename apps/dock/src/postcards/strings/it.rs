@@ -186,11 +186,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "P.S. Ho camminato di lato per tutto il viaggio.",
-            "P.S. A morra cinese vinco sempre. Gioco forbici.",
-        ],
-        [
+                [
             "P.S. Non ho sentito la tua mancanza. Beh, un po' sì.",
             "P.S. Ho fatto cadere una cosa dal tavolo. Per sbaglio.",
         ],

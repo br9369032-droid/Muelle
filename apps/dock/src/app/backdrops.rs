@@ -58,16 +58,9 @@ impl App {
         if let Some(stack) = &self.folder_stack {
             stack.refresh_backdrops(&self.gfx)?;
         }
-        self.refresh_clock_backdrops()?;
-        self.refresh_dock_media_backdrops()?;
-        self.refresh_dock_monitor_backdrops()?;
-        self.refresh_dock_shelf_backdrops()?;
-        self.refresh_dock_quote_backdrops()?;
-        self.refresh_dock_accessories_backdrops()?;
         if let Some(notice) = &self.dock_moments.notice {
             notice.refresh_backdrops(&self.gfx)?;
         }
-        self.refresh_dock_status_backdrops()?;
         Ok(())
     }
 
@@ -92,13 +85,6 @@ impl App {
         if let Some(stack) = &self.folder_stack {
             stack.refresh_backdrops(&self.gfx)?;
         }
-        self.refresh_clock_backdrops()?;
-        self.refresh_dock_media_backdrops()?;
-        self.refresh_dock_monitor_backdrops()?;
-        self.refresh_dock_shelf_backdrops()?;
-        self.refresh_dock_quote_backdrops()?;
-        self.refresh_dock_accessories_backdrops()?;
-        self.refresh_dock_status_backdrops()?;
         Ok(())
     }
 
@@ -166,7 +152,7 @@ impl App {
         let old_target = std::mem::replace(&mut self.target, new_target);
         self.thumbnails = crate::thumbnails::Thumbnails::new(self.visual);
         self.dock_mirrors.clear();
-        // The cards draw without a HostBackdropBrush, so keep
+        // Keep
         // them alive while `place_windows` atomically slots `new_visual` behind
         // them (issue #242).
         self.stage = None;
@@ -237,8 +223,6 @@ mod tests {
             ASSETS_TIMER,
             DRAG_TIMER,
             WELCOME_TIMER,
-            BREAK_TIMER,
-            CLOCK_TIMER,
             STARTUP_TIMER,
         ];
         let unique: std::collections::HashSet<_> = ids.into_iter().collect();
@@ -250,7 +234,7 @@ mod tests {
     }
     #[test]
     #[ignore = "Hidden owned window timers only; no desktop settings changes"]
-    fn native_startup_and_clock_timers_can_both_deliver_messages() -> Result<()> {
+    fn native_startup_and_welcome_timers_can_both_deliver_messages() -> Result<()> {
         use std::{
             collections::HashSet,
             time::{Duration, Instant},
@@ -290,7 +274,7 @@ mod tests {
             }
         }
         let _window = Window(hwnd);
-        let clock = super::super::CLOCK_TIMER;
+        let clock = super::super::WELCOME_TIMER;
         unsafe {
             assert_ne!(SetTimer(Some(hwnd), clock, 10, None), 0);
             assert_ne!(SetTimer(Some(hwnd), STARTUP_TIMER, 10, None), 0);

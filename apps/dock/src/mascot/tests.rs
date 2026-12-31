@@ -4,7 +4,6 @@ use super::{
     art::{PET_MIRROR, PET_WIDTH, color},
     capybara::CAPYBARA,
     cat::CAT,
-    crab::{BODY, LEGS, WIDTH, crab_marks},
     fox::FOX,
     girl::GIRL,
     mochi::MOCHI,
@@ -48,19 +47,6 @@ fn native_only_the_dock_mascot_is_left_out_of_screenshots() -> Result<()> {
     };
     assert_eq!(affinity(bar)?, 0);
     Ok(())
-}
-
-#[test]
-fn sprites_should_be_rectangular_and_faces_inside_the_body() {
-    for row in BODY.iter().chain(LEGS.iter().flatten()) {
-        assert!(row.len() <= WIDTH + 1, "{row}");
-    }
-    for face in Face::ALL {
-        for &(row, column, _) in crab_marks(face) {
-            assert!(row < BODY.len() && column < WIDTH, "{face:?}");
-            assert_ne!(BODY[row].as_bytes()[column], b'.', "{face:?} off the body");
-        }
-    }
 }
 
 #[test]
@@ -132,7 +118,7 @@ fn every_act_stays_in_its_scene_and_shows_its_emote_in_time() {
 }
 
 #[test]
-fn script_should_place_the_crab_along_its_path() {
+fn script_should_place_the_mascot_along_its_path() {
     let script = Script::new(Act::Charging, 1000.0, 44.0);
     assert_eq!(script.x_at(0.0), 0.0);
     assert!((script.x_at(script.seconds) - (1000.0 - 44.0)).abs() < 0.01);
@@ -158,7 +144,6 @@ fn compositor_accepts_every_act_and_the_independent_pointer_reaction() -> Result
     let gfx = Gfx::new()?;
     for act in Act::ALL {
         for character in [
-            Character::Crab,
             Character::Cat,
             Character::Fox,
             Character::Capybara,

@@ -19,7 +19,6 @@ impl App {
     pub(super) fn preview_target(&self) -> Option<(&str, usize)> {
         if !self.hovering
             || self.menu_open
-            || self.card_popup_open()
             || self.press.is_some()
             || self.drag.is_some()
             || self.drag_over

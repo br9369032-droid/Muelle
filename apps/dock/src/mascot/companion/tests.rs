@@ -109,7 +109,6 @@ fn native_companions_greet_walk_visit_the_bar_and_release_their_windows() -> Res
     let gfx = Gfx::new()?;
     let foreground = unsafe { GetForegroundWindow() };
     for character in [
-        Character::Crab,
         Character::Cat,
         Character::Fox,
         Character::Capybara,
@@ -286,7 +285,6 @@ fn native_companions_greet_walk_visit_the_bar_and_release_their_windows() -> Res
 fn the_envelope_stays_inside_the_window_at_the_end_of_the_menu_bar() {
     let over = mail_image(1.0, false).width as f32 - HELD_OVER;
     for character in [
-        Character::Crab,
         Character::Cat,
         Character::Fox,
         Character::Capybara,

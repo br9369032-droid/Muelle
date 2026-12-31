@@ -31,9 +31,9 @@ use windows_numerics::Vector2;
 use crate::gfx::Gfx;
 
 use super::{
-    APP_SESSIONS_LOADED, AppSliderControls, IslandAction, IslandHit, Look, MenuBar, Span,
+    APP_SESSIONS_LOADED, AppSliderControls, PanelAction, PanelHit, Look, MenuBar, Span,
     VolumeTrack, glyph,
-    island::IslandGeometry,
+    geometry::PanelGeometry,
     paint::{add_rounded_box, add_visual, retained_rounded_box, rgba},
 };
 
@@ -424,7 +424,7 @@ fn fill_color(light: bool, muted: bool) -> windows::UI::Color {
 pub(crate) type AppTipZone = (usize, (f32, f32, f32, f32));
 
 pub(crate) struct AppMixerSink<'a> {
-    pub(crate) hits: &'a mut Vec<IslandHit>,
+    pub(crate) hits: &'a mut Vec<PanelHit>,
     pub(crate) controls: &'a mut Vec<(usize, AppSliderControls)>,
     pub(crate) tip_zones: &'a mut Vec<AppTipZone>,
 }
@@ -434,9 +434,9 @@ pub(crate) struct AppMixerSink<'a> {
 pub(crate) fn draw_detached_mixer_tab(
     gfx: &Gfx,
     content: &VisualCollection,
-    geometry: IslandGeometry,
+    geometry: PanelGeometry,
     side: MixerSide,
-    hits: &mut Vec<IslandHit>,
+    hits: &mut Vec<PanelHit>,
 ) -> Result<()> {
     let c = &gfx.compositor;
     let px = |v: f32| geometry.px(v);
@@ -461,7 +461,7 @@ pub(crate) fn draw_detached_mixer_tab(
         0.0,
         geometry.width,
         px(SIDE_TAB_HEIGHT),
-        IslandAction::ToggleVerticalMixer,
+        PanelAction::ToggleVerticalMixer,
     ));
     Ok(())
 }
@@ -472,7 +472,7 @@ pub(crate) fn draw_detached_mixer_tab(
 pub(crate) fn draw_detached_app_mixer(
     gfx: &Gfx,
     content: &VisualCollection,
-    geometry: IslandGeometry,
+    geometry: PanelGeometry,
     sessions: &[AppSessionView],
     side: MixerSide,
     animate_apps: bool,
@@ -520,7 +520,7 @@ pub(crate) fn draw_detached_app_mixer(
         mid_y - px(28.0),
         strip_w,
         px(56.0),
-        IslandAction::ToggleVerticalMixer,
+        PanelAction::ToggleVerticalMixer,
     ));
 
     let apps_group = c.CreateContainerVisual()?;
@@ -606,7 +606,7 @@ pub(crate) fn draw_detached_app_mixer(
             track_top - px(8.0),
             hit_w,
             track_height + px(16.0),
-            IslandAction::AppVolume(
+            PanelAction::AppVolume(
                 idx,
                 VolumeTrack {
                     start: geometry.top + track_top + track_height,
@@ -653,7 +653,7 @@ pub(crate) fn draw_detached_app_mixer(
             px(155.0) - btn_s / 2.0,
             btn_s,
             btn_s,
-            IslandAction::ToggleAppMute(idx),
+            PanelAction::ToggleAppMute(idx),
         ));
 
         // Active playing dot or subtle muted glyph beneath the app icon.
@@ -821,17 +821,17 @@ impl MenuBar {
         &mut self,
         gfx: &Gfx,
         content: &VisualCollection,
-        geometry: IslandGeometry,
+        geometry: PanelGeometry,
         side: MixerSide,
     ) -> Result<()> {
-        draw_detached_mixer_tab(gfx, content, geometry, side, &mut self.island_hits)
+        draw_detached_mixer_tab(gfx, content, geometry, side, &mut self.panel_hits)
     }
 
     pub(super) fn draw_detached_app_mixer(
         &mut self,
         gfx: &Gfx,
         content: &VisualCollection,
-        geometry: IslandGeometry,
+        geometry: PanelGeometry,
         look: &Look,
         side: MixerSide,
         animate_apps: bool,
@@ -844,7 +844,7 @@ impl MenuBar {
             side,
             animate_apps,
             AppMixerSink {
-                hits: &mut self.island_hits,
+                hits: &mut self.panel_hits,
                 controls: &mut self.app_volume_controls,
                 tip_zones: &mut self.app_tip_zones,
             },

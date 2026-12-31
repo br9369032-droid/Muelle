@@ -186,11 +186,7 @@ pub static TEXT: Texts = Texts {
         ),
     ],
     notes: [
-        [
-            "P.-S. J'ai marché de côté tout du long.",
-            "P.-S. Imbattable à pierre-papier-ciseaux. Je joue ciseaux.",
-        ],
-        [
+                [
             "P.-S. Tu ne m'as pas manqué. Bon, un peu.",
             "P.-S. J'ai fait tomber un truc de la table. Sans le vouloir.",
         ],
