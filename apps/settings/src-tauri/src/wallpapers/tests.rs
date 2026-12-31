@@ -113,8 +113,8 @@ fn list_filters_images_marks_current_and_bounds_previews() -> Result<(), String>
 fn names_cannot_escape_the_gallery() {
     let root = Path::new(r"C:\Muelle\data\wallpapers");
     assert_eq!(
-        resolve_name(root, "photo.jpg").unwrap(),
-        root.join("photo.jpg")
+        resolve_name(root, "photo.jpg"),
+        Ok(root.join("photo.jpg"))
     );
     for name in [
         "",

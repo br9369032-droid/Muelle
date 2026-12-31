@@ -90,8 +90,6 @@ const base = {
     showContents: true,
     showDefinitions: true,
     showCalculator: true,
-    showAddresses: true,
-    showWebSearch: true,
     contentResults: 3,
     learn: true,
     standardFolders: {
@@ -106,15 +104,6 @@ const base = {
     excludedFolders: [],
     hiddenFiles: false,
     refreshMinutes: 2,
-    engine: "google",
-    customSearch: "",
-    keywordsEnabled: true,
-    keywords: [
-      {
-        word: "yt",
-        url: "https://www.youtube.com/results?search_query={query}",
-      },
-    ],
   },
 };
 const settle = async () => {
@@ -897,6 +886,7 @@ test("importing adds a picture and deleting asks once before removing it", async
   const view = fixture("gallery", {}, undefined, {
     wallpapers: [],
     importWallpaper: () => wallpaperItems(null).slice(0, 2),
+    deleteWallpaper: () => wallpaperItems(null).slice(1, 2),
   });
   const unmount = await view.mount();
   try {
@@ -2514,13 +2504,12 @@ test("search settings save the whole search group and leave the dock's alone", a
   });
 });
 
-test("reset keeps the folders and keywords the user added to search", async () => {
+test("reset keeps the folders the user added to search", async () => {
   const added = {
     ...base.search,
     width: 900,
     folders: ["D:\\Work"],
     excludedFolders: ["D:\\Old"],
-    keywords: [],
   };
   const view = fixture("system", { search: added });
   view.button(texts.en.resetButton);
@@ -2532,7 +2521,6 @@ test("reset keeps the folders and keywords the user added to search", async () =
   assert.equal(saved.width, base.search.width);
   assert.deepEqual(saved.folders, added.folders);
   assert.deepEqual(saved.excludedFolders, added.excludedFolders);
-  assert.deepEqual(saved.keywords, []);
 });
 
 test("Settings opens at the search page only when asked to", async () => {
@@ -2551,7 +2539,7 @@ test("Settings opens at the search page only when asked to", async () => {
 test("a recorded shortcut needs Ctrl, Alt or Win and a nameable key", () => {
   const view = fixture("search");
   view.render();
-  const { shortcutFrom, keywordFrom } = view.module("SearchSection.tsx");
+  const { shortcutFrom } = view.module("SearchSection.tsx");
   const press = (keyCode, ...held) =>
     shortcutFrom({
       keyCode,
@@ -2567,12 +2555,6 @@ test("a recorded shortcut needs Ctrl, Alt or Win and a nameable key", () => {
   assert.equal(press(65, "shift"), null);
   assert.equal(press(188, "ctrl"), null);
   assert.equal(press(115, "alt"), null);
-  assert.deepEqual(keywordFrom(" YT ", "https://a.com/{query}"), {
-    word: "yt",
-    url: "https://a.com/{query}",
-  });
-  assert.equal(keywordFrom("run", "C:\\x.exe {query}"), null);
-  assert.equal(keywordFrom("in:", "https://a.com/{query}"), null);
 });
 
 test("native WebView2 accelerator events record Alt+Space, reject invalid keys, and swallow trailing Space release", async () => {
