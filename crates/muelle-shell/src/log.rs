@@ -106,7 +106,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("muelle-log-test-{}", std::process::id()));
         let path = folder.join("muelle.log");
         let message = "a".repeat(LINE_LIMIT);
-        for _ in 0..200 {
+        for _ in 0..600 {
             write_record(&path, SYSTEMTIME::default(), &message)?;
         }
         assert!(fs::metadata(&path)?.len() <= LIMIT);
