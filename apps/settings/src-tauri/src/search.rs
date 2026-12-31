@@ -239,6 +239,8 @@ pub struct SearchStatus {
     /// program owns that one. `None` when no shortcut could be claimed.
     hotkey: Option<String>,
     dictionary: bool,
+    /// Whether Everything is running, for whole-disk file-name search.
+    everything: bool,
 }
 
 #[tauri::command]
@@ -251,6 +253,7 @@ pub async fn search_status() -> Result<SearchStatus, String> {
                 .and_then(search_link::decode_hotkey)
                 .map(|hotkey| hotkey.describe()),
             dictionary: search_link::dictionary_installed(),
+            everything: search_link::everything_running(),
         }
     })
     .await

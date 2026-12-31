@@ -1,0 +1,514 @@
+//! Whole-disk file-name search through a running Everything (voidtools),
+//! spoken to directly over its public `WM_COPYDATA` IPC protocol
+//! (`everything_ipc.h` from the Everything SDK; no Everything DLL is bundled
+//! or loaded). Everything is optional: when it is not running, or a query
+//! fails or times out, this quietly answers with no results and the local
+//! index carries on alone.
+//!
+//! The protocol, as documented by voidtools
+//! (<https://www.voidtools.com/support/everything/sdk/ipc_c_example/> and
+//! `everything_ipc.h` in the SDK):
+//!
+//! - Everything's taskbar-notification window has the class
+//!   `EVERYTHING_TASKBAR_NOTIFICATION`; `FindWindow` on it is both the
+//!   liveness probe and the query destination.
+//! - A query is a `WM_COPYDATA` whose `COPYDATASTRUCT::dwData` is
+//!   `EVERYTHING_IPC_COPYDATAQUERYW` (2, the Unicode form) and whose data is
+//!   an `EVERYTHING_IPC_QUERYW`, packed with `#pragma pack(1)`:
+//!   `reply_hwnd` (HWND), `reply_copydata_message` (ULONG_PTR),
+//!   `search_flags`, `offset`, `max_results` (DWORD each), then the
+//!   NUL-terminated UTF-16 `search_string`. On 64-bit Windows the header is
+//!   therefore 8 + 8 + 4 + 4 + 4 = 28 bytes before the string.
+//! - `search_flags` bits: `EVERYTHING_IPC_MATCHCASE` 0x1,
+//!   `EVERYTHING_IPC_MATCHWHOLEWORD` 0x2, `EVERYTHING_IPC_MATCHPATH` 0x4,
+//!   `EVERYTHING_IPC_REGEX` 0x8. We send 0: case-insensitive, file names
+//!   only, Everything's usual space-separated AND terms.
+//! - Everything answers by sending `WM_COPYDATA` to `reply_hwnd` with
+//!   `dwData` set to the `reply_copydata_message` we chose, carrying an
+//!   `EVERYTHING_IPC_LISTW` (also pack(1)): `totfolders`, `totfiles`,
+//!   `totitems`, `numfolders`, `numfiles`, `numitems`, `offset` (DWORD
+//!   each), then `numitems` items of `flags`, `filename_offset`,
+//!   `path_offset` (DWORD each). The offsets are byte offsets from the
+//!   start of the list to NUL-terminated UTF-16 strings. Item flag
+//!   `EVERYTHING_IPC_FOLDER` is 0x1 and `EVERYTHING_IPC_DRIVE` is 0x2 (a
+//!   drive's path is the empty string). The data is only valid while the
+//!   message is being handled, so the reply window copies it out.
+//! - Sending a second query for the same reply window cancels the first.
+//!
+//! The query runs on its own thread, which owns a message-only reply
+//! window, waits briefly for a pause in typing, probes with `FindWindow`
+//! on every query (Everything here is portable and only sometimes open),
+//! and gives up after a short timeout rather than holding up typing.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowW,
+    HWND_MESSAGE, MSG, MSGFLT_ALLOW, PM_REMOVE, PeekMessageW, PostMessageW, RegisterClassW,
+    SMTO_ABORTIFHUNG,
+    SendMessageTimeoutW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COPYDATA, WNDCLASSW,
+};
+use windows::core::{PCWSTR, w};
+
+use crate::search::{Entry, Kind};
+
+/// The class of Everything's taskbar-notification (IPC) window.
+const IPC_WINDOW_CLASS: PCWSTR = w!("EVERYTHING_TASKBAR_NOTIFICATION");
+/// The same window in Everything 1.5 alpha builds, whose class carries the
+/// instance name; the 1.4 query protocol below is still answered there.
+const IPC_WINDOW_CLASS_15A: PCWSTR = w!("EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)");
+/// `EVERYTHING_IPC_COPYDATAQUERYW`: a Unicode query in `WM_COPYDATA`.
+const COPYDATA_QUERY_W: usize = 2;
+/// The `dwData` Everything puts on its reply, of our choosing.
+const COPYDATA_REPLY: usize = 0x4D55_4556; // "MUEV"
+/// Item flag: the item is a folder.
+const ITEM_FOLDER: u32 = 0x1;
+/// Item flag: the folder is a drive; its path is empty.
+const ITEM_DRIVE: u32 = 0x2;
+
+/// The most results asked of Everything for one query.
+pub const MAX_RESULTS: usize = 50;
+/// Waits for a pause in typing before querying, as the contents search does.
+const PAUSE: Duration = Duration::from_millis(120);
+/// How long a query may take before it is abandoned. Everything answers
+/// from memory, so this is generous; it only bounds a hung or busy one.
+const TIMEOUT: Duration = Duration::from_millis(400);
+/// Longer input than this is not a file-name search.
+const MAX_QUERY_CHARS: usize = 256;
+
+pub struct Request {
+    pub id: u64,
+    pub text: String,
+}
+
+pub struct Response {
+    pub id: u64,
+    /// Empty when Everything is not running or did not answer: the caller
+    /// simply shows the local results, with no error anywhere.
+    pub files: Vec<Entry>,
+}
+
+/// Whether `text` is worth asking Everything about. One ASCII letter would
+/// match half the disk; one CJK character is a real file-name search.
+#[must_use]
+pub fn should_query(text: &str) -> bool {
+    let text = text.trim();
+    let count = text.chars().count();
+    (2..=MAX_QUERY_CHARS).contains(&count)
+        || (count == 1 && text.chars().next().is_some_and(|c| !c.is_ascii()))
+}
+
+/// Starts the Everything thread. It answers the newest request it has, then
+/// posts `message` to `window`.
+pub fn spawn(window: HWND, message: u32) -> (Sender<Request>, Receiver<Response>) {
+    let (requests, incoming) = channel::<Request>();
+    let (outgoing, responses) = channel();
+    let window = window.0 as isize;
+    std::thread::spawn(move || {
+        let reply = reply_window();
+        while let Ok(mut request) = incoming.recv() {
+            while let Ok(newer) = incoming.recv_timeout(PAUSE) {
+                request = newer;
+            }
+            let files = reply.map_or_else(Vec::new, |reply| query(reply, &request.text));
+            if outgoing
+                .send(Response {
+                    id: request.id,
+                    files,
+                })
+                .is_err()
+            {
+                break;
+            }
+            // SAFETY: Only a message is posted; no data crosses with it.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(window as *mut _)),
+                    message,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+    });
+    (requests, responses)
+}
+
+thread_local! {
+    /// The copied-out `EVERYTHING_IPC_LISTW` of the query in flight on this
+    /// thread, filled by `reply_procedure` while `WM_COPYDATA` is handled.
+    static REPLY: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+
+/// The hidden message-only window Everything sends its reply to, created on
+/// the calling (worker) thread, which is the thread that pumps for it.
+fn reply_window() -> Option<HWND> {
+    // SAFETY: Standard class registration and message-only window creation
+    // on this thread; the class name is static.
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?;
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(reply_procedure),
+            hInstance: instance.into(),
+            lpszClassName: w!("MuelleEverythingReply"),
+            ..Default::default()
+        };
+        // A second registration in this process fails harmlessly; creating
+        // the window is what decides.
+        let _ = RegisterClassW(&class);
+        let window = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("MuelleEverythingReply"),
+            w!(""),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            Some(instance.into()),
+            None,
+        )
+        .ok()?;
+        // Everything may run elevated while Muelle does not; without this,
+        // UIPI would silently drop its `WM_COPYDATA` reply. The SDK's own
+        // IPC test does the same.
+        let _ = ChangeWindowMessageFilterEx(window, WM_COPYDATA, MSGFLT_ALLOW, None);
+        Some(window)
+    }
+}
+
+unsafe extern "system" fn reply_procedure(
+    window: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == WM_COPYDATA {
+        // SAFETY: `lparam` points to the `COPYDATASTRUCT` Windows marshalled
+        // for this message; its data is copied before returning, as the
+        // protocol requires.
+        let data = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
+        if data.dwData == COPYDATA_REPLY && !data.lpData.is_null() {
+            let bytes = unsafe {
+                std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize)
+            };
+            REPLY.with(|reply| *reply.borrow_mut() = Some(bytes.to_vec()));
+            return LRESULT(1);
+        }
+    }
+    // SAFETY: Default handling for a message we do not claim.
+    unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+/// Everything's IPC window, 1.4 or 1.5 alpha, if it is running.
+fn find_everything() -> Option<HWND> {
+    // SAFETY: Read-only window lookups.
+    unsafe {
+        FindWindowW(IPC_WINDOW_CLASS, PCWSTR::null())
+            .or_else(|_| FindWindowW(IPC_WINDOW_CLASS_15A, PCWSTR::null()))
+            .ok()
+    }
+}
+
+/// One query, on the worker thread that owns `reply`. Any failure — above
+/// all Everything simply not running — is an empty answer.
+fn query(reply: HWND, text: &str) -> Vec<Entry> {
+    if !should_query(text) {
+        return Vec::new();
+    }
+    // Probe on every query: Everything is opened only when wanted, so "not
+    // running" is the common case and must cost nothing.
+    let Some(everything) = find_everything() else {
+        return Vec::new();
+    };
+    REPLY.with(|slot| *slot.borrow_mut() = None);
+    let encoded = encode_query(reply.0 as usize, COPYDATA_REPLY, 0, 0, MAX_RESULTS as u32, text.trim());
+    let mut cds = COPYDATASTRUCT {
+        dwData: COPYDATA_QUERY_W,
+        cbData: encoded.len() as u32,
+        lpData: encoded.as_ptr().cast_mut().cast(),
+    };
+    let mut accepted = 0usize;
+    // SAFETY: `cds` and `encoded` outlive the call; Everything copies what
+    // it needs before returning, and the timeout bounds a hung Everything.
+    let delivered = unsafe {
+        SendMessageTimeoutW(
+            everything,
+            WM_COPYDATA,
+            WPARAM(reply.0 as usize),
+            LPARAM(&raw mut cds as isize),
+            SMTO_ABORTIFHUNG,
+            TIMEOUT.as_millis() as u32,
+            Some(&raw mut accepted),
+        )
+    };
+    if delivered.0 == 0 || accepted != 1 {
+        return Vec::new();
+    }
+    // The reply is a sent message to this thread's window, so pump until it
+    // lands or the timeout passes. It may already have arrived reentrantly
+    // while `SendMessageTimeoutW` waited.
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        if let Some(bytes) = REPLY.with(|slot| slot.borrow_mut().take()) {
+            return entries(&bytes);
+        }
+        if Instant::now() >= deadline {
+            return Vec::new();
+        }
+        let mut message = MSG::default();
+        // SAFETY: Pumping this thread's own queue; only the reply window
+        // (and anything Windows sends this thread) is dispatched.
+        unsafe {
+            if PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                let _ = TranslateMessage(&raw const message);
+                DispatchMessageW(&raw const message);
+            } else {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+}
+
+/// An `EVERYTHING_IPC_QUERYW` in wire form: pack(1), pointer-sized reply
+/// fields, then the NUL-terminated UTF-16 search string.
+fn encode_query(
+    reply_hwnd: usize,
+    reply_message: usize,
+    search_flags: u32,
+    offset: u32,
+    max_results: u32,
+    search: &str,
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(2 * size_of::<usize>() + 12 + 2 * (search.len() + 1));
+    out.extend_from_slice(&reply_hwnd.to_ne_bytes());
+    out.extend_from_slice(&reply_message.to_ne_bytes());
+    out.extend_from_slice(&search_flags.to_ne_bytes());
+    out.extend_from_slice(&offset.to_ne_bytes());
+    out.extend_from_slice(&max_results.to_ne_bytes());
+    for unit in search.encode_utf16().chain(std::iter::once(0)) {
+        out.extend_from_slice(&unit.to_ne_bytes());
+    }
+    out
+}
+
+/// One decoded result.
+#[derive(Debug, PartialEq, Eq)]
+struct Hit {
+    name: String,
+    path: String,
+    folder: bool,
+    drive: bool,
+}
+
+/// Decodes an `EVERYTHING_IPC_LISTW`, checking every offset against the
+/// buffer: the bytes come from another process and are not trusted.
+fn decode_list(bytes: &[u8]) -> Vec<Hit> {
+    let dword = |at: usize| -> Option<u32> {
+        bytes
+            .get(at..at + 4)
+            .map(|part| u32::from_ne_bytes([part[0], part[1], part[2], part[3]]))
+    };
+    // totfolders, totfiles, totitems, numfolders, numfiles, numitems, offset.
+    let Some(numitems) = dword(20) else {
+        return Vec::new();
+    };
+    let text = |offset: u32| -> Option<String> {
+        let start = offset as usize;
+        let mut units = Vec::new();
+        let mut at = start;
+        loop {
+            let unit = u16::from_ne_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]);
+            if unit == 0 {
+                break;
+            }
+            units.push(unit);
+            at += 2;
+            // A file name or path longer than this is not one.
+            if units.len() > 32_768 {
+                return None;
+            }
+        }
+        Some(String::from_utf16_lossy(&units))
+    };
+    let mut hits = Vec::new();
+    for index in 0..numitems as usize {
+        let item = 28 + index * 12;
+        let (Some(flags), Some(filename_at), Some(path_at)) =
+            (dword(item), dword(item + 4), dword(item + 8))
+        else {
+            break;
+        };
+        let (Some(name), Some(path)) = (text(filename_at), text(path_at)) else {
+            continue;
+        };
+        if name.is_empty() {
+            continue;
+        }
+        hits.push(Hit {
+            name,
+            path,
+            folder: flags & ITEM_FOLDER != 0,
+            drive: flags & ITEM_DRIVE != 0,
+        });
+        if hits.len() == MAX_RESULTS {
+            break;
+        }
+    }
+    hits
+}
+
+/// The full path of a hit: a drive's name already is one, and its path is
+/// empty by definition.
+fn full_path(hit: &Hit) -> String {
+    if hit.drive || hit.path.is_empty() {
+        hit.name.clone()
+    } else if hit.path.ends_with('\\') {
+        format!("{}{}", hit.path, hit.name)
+    } else {
+        format!("{}\\{}", hit.path, hit.name)
+    }
+}
+
+/// Decoded hits as result entries, de-duplicated by path (case-insensitive,
+/// as Windows paths are) and capped.
+fn entries(bytes: &[u8]) -> Vec<Entry> {
+    let mut seen = HashSet::new();
+    decode_list(bytes)
+        .iter()
+        .filter_map(|hit| {
+            let target = full_path(hit);
+            seen.insert(target.to_lowercase()).then(|| {
+                let kind = if hit.folder { Kind::Folder } else { Kind::File };
+                Entry::new(kind, hit.name.clone(), target)
+            })
+        })
+        .take(MAX_RESULTS)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_is_packed_as_everything_expects() {
+        let encoded = encode_query(0x1234, COPYDATA_REPLY, 0, 0, 50, "报告");
+        let pointer = size_of::<usize>();
+        // reply_hwnd, reply_copydata_message, then three DWORDs, then text.
+        assert_eq!(encoded.len(), 2 * pointer + 12 + 2 * 3);
+        assert_eq!(
+            usize::from_ne_bytes(encoded[..pointer].try_into().unwrap()),
+            0x1234
+        );
+        let dword = |at: usize| u32::from_ne_bytes(encoded[at..at + 4].try_into().unwrap());
+        assert_eq!(dword(2 * pointer), 0); // search_flags
+        assert_eq!(dword(2 * pointer + 4), 0); // offset
+        assert_eq!(dword(2 * pointer + 8), 50); // max_results
+        let text: Vec<u16> = encoded[2 * pointer + 12..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u16::from_ne_bytes(*pair))
+            .collect();
+        assert_eq!(String::from_utf16_lossy(&text), "报告\0");
+    }
+
+    /// Builds an `EVERYTHING_IPC_LISTW` holding `items` (flags, name, path).
+    fn list(items: &[(u32, &str, &str)]) -> Vec<u8> {
+        let header = 28 + items.len() * 12;
+        let mut strings = Vec::new();
+        let mut offsets = Vec::new();
+        for &(_, name, path) in items {
+            let mut pair = Vec::new();
+            for text in [name, path] {
+                pair.push((header + strings.len()) as u32);
+                for unit in text.encode_utf16().chain(std::iter::once(0)) {
+                    strings.extend_from_slice(&unit.to_ne_bytes());
+                }
+            }
+            offsets.push(pair);
+        }
+        let mut out = Vec::new();
+        let count = items.len() as u32;
+        for value in [0, count, count, 0, count, count, 0] {
+            out.extend_from_slice(&value.to_ne_bytes());
+        }
+        for (index, &(flags, _, _)) in items.iter().enumerate() {
+            out.extend_from_slice(&flags.to_ne_bytes());
+            out.extend_from_slice(&offsets[index][0].to_ne_bytes());
+            out.extend_from_slice(&offsets[index][1].to_ne_bytes());
+        }
+        out.extend_from_slice(&strings);
+        out
+    }
+
+    #[test]
+    fn a_reply_list_decodes_to_entries_with_paths() {
+        let bytes = list(&[
+            (0, "报告.docx", "D:\\工作"),
+            (ITEM_FOLDER, "照片", "E:\\"),
+            (ITEM_FOLDER | ITEM_DRIVE, "C:\\", ""),
+            // The same file again, in another case: one row only.
+            (0, "报告.DOCX", "d:\\工作"),
+        ]);
+        let found = entries(&bytes);
+        let targets: Vec<&str> = found.iter().map(|entry| entry.target.as_str()).collect();
+        assert_eq!(targets, ["D:\\工作\\报告.docx", "E:\\照片", "C:\\"]);
+        assert_eq!(found[0].kind, Kind::File);
+        assert_eq!(found[1].kind, Kind::Folder);
+        assert_eq!(found[0].name, "报告.docx");
+    }
+
+    #[test]
+    fn a_malformed_reply_is_no_results_not_a_crash() {
+        assert!(entries(&[]).is_empty());
+        assert!(entries(&[0; 10]).is_empty());
+        // Claims items the buffer does not hold.
+        let mut lying = list(&[(0, "a.txt", "C:\\")]);
+        lying[20..24].copy_from_slice(&999u32.to_ne_bytes());
+        assert_eq!(entries(&lying).len(), 1);
+        // Offsets pointing outside the buffer are skipped.
+        let mut outside = list(&[(0, "a.txt", "C:\\")]);
+        outside[32..36].copy_from_slice(&u32::MAX.to_ne_bytes());
+        assert!(entries(&outside).is_empty());
+    }
+
+    #[test]
+    fn only_worthwhile_text_is_asked_about() {
+        assert!(!should_query(""));
+        assert!(!should_query(" a "));
+        assert!(should_query("ab"));
+        assert!(should_query("报"));
+        assert!(should_query("报告 2026"));
+        assert!(!should_query(&"x".repeat(MAX_QUERY_CHARS + 1)));
+    }
+
+    #[test]
+    fn without_everything_the_worker_still_answers() {
+        // On a machine (or CI runner) with no Everything running this is
+        // the silent-fallback path: an answer, empty, and no hang. Where
+        // Everything is running the same query may legitimately find files,
+        // so only the shape is asserted.
+        let (requests, responses) = spawn(HWND::default(), 0);
+        requests
+            .send(Request {
+                id: 7,
+                text: "muelle-everything-probe".into(),
+            })
+            .unwrap();
+        let response = responses
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the worker answers even when Everything is absent");
+        assert_eq!(response.id, 7);
+        assert!(response.files.len() <= MAX_RESULTS);
+    }
+}

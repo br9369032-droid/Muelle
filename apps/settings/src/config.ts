@@ -168,6 +168,8 @@ export interface SearchConfig {
   showCalculator: boolean;
   contentResults: number;
   learn: boolean;
+  /** Whole-disk file-name search through a running Everything. */
+  everything: boolean;
   standardFolders: Record<
     "desktop" | "documents" | "downloads" | "pictures" | "music" | "videos",
     boolean
@@ -551,6 +553,8 @@ export interface SearchStatus {
   hotkey: string | null;
   /** Whether definitions have a dictionary to come from. */
   dictionary: boolean;
+  /** Whether Everything is running, for whole-disk file-name search. */
+  everything: boolean;
 }
 export const loadSearchStatus = () => invoke<SearchStatus>("search_status");
 /** Releases the search shortcut while a new one is typed, then claims it again. */
