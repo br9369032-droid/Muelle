@@ -269,14 +269,7 @@ impl App {
         let Some(known) = self.categories.as_ref().filter(|_| self.start.by_category) else {
             return Vec::new();
         };
-        let learn = self.config.learn;
-        categories::group(apps, known, |target| {
-            if learn {
-                self.history.frequency_boost(target)
-            } else {
-                0
-            }
-        })
+        categories::group(apps, known, |target| self.usage.frequency_boost(target))
     }
 
     /// What Start shows has been read: the launcher shows it if open.
@@ -496,9 +489,7 @@ impl App {
         else {
             return Action::None;
         };
-        if self.config.learn {
-            self.record("", &target);
-        }
+        self.record(&target);
         if kind == Kind::App
             && !crate::input::key_down(VK_SHIFT)
             && target.starts_with(r"shell:AppsFolder\")
@@ -790,9 +781,7 @@ impl App {
                 return Action::Redraw;
             }
             Choice::Open(target) => {
-                if self.config.learn {
-                    self.record(&self.field.text(), &target);
-                }
+                self.record(&target);
                 self.field.clear();
                 return if target.starts_with("shell:AppsFolder\\")
                     && !crate::input::key_down(VK_SHIFT)

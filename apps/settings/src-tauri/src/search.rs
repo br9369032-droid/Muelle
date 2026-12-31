@@ -1,7 +1,7 @@
 //! What the Search page asks of the running search process.
 
 use std::{
-    env, fs, io,
+    env,
     sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
@@ -241,6 +241,8 @@ pub struct SearchStatus {
     dictionary: bool,
     /// Whether Everything is running, for whole-disk file-name search.
     everything: bool,
+    /// The bundled Everything's version, when there is one.
+    everything_version: Option<String>,
 }
 
 #[tauri::command]
@@ -254,6 +256,7 @@ pub async fn search_status() -> Result<SearchStatus, String> {
                 .map(|hotkey| hotkey.describe()),
             dictionary: search_link::dictionary_installed(),
             everything: search_link::everything_running(),
+            everything_version: search_link::everything_version(),
         }
     })
     .await
@@ -272,37 +275,6 @@ pub async fn suspend_search_hotkey(suspend: bool) -> Result<(), String> {
     })
     .await
     .map_err(|error| error.to_string())
-}
-
-#[tauri::command]
-pub async fn rebuild_search_index() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        search_link::send(search_link::REBUILD_INDEX, 0)
-            .map(|_| ())
-            .ok_or_else(|| "la búsqueda no está en marcha".to_owned())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-#[tauri::command]
-pub async fn clear_search_history() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        // The running process holds the history in memory, so it clears it.
-        if search_link::send(search_link::CLEAR_HISTORY, 0).is_some() {
-            return Ok(());
-        }
-        if search_link::is_running() {
-            return Err("la búsqueda no responde".to_owned());
-        }
-        let history = muelle_config::default_path().with_file_name("search-history.tsv");
-        match fs::remove_file(history) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.to_string()),
-            _ => Ok(()),
-        }
-    })
-    .await
-    .map_err(|error| error.to_string())?
 }
 
 /// The section this app was started to show.

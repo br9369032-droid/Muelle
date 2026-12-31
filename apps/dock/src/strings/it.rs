@@ -40,6 +40,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "Disattiva &occultamento automatico",
     quit_dock: "Esci da &Muelle",
     start: "Start",
+    search: "Search",
     remove: "Rimuovi",
     close_window: "&Chiudi",
     ungroup: "&Separa gruppo",

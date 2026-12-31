@@ -31,7 +31,8 @@ use crate::thumbnails::Corners;
 use super::{
     App, BADGE_CORNER, BOUNCE_HEIGHT, ENTER_HALO, Entry, FLOAT_MARGIN,
     LABEL_ROOM, LEAVE_HALO, RANGE_IN_ICONS, REORDER_DURATION, REVEAL_STRIP, ReorderMotion, Role,
-    SHADOW_ROOM, SIDE_LABEL_MAX, START_ID, Stage, StageKey, TRIM_DELAY_MS, TRIM_TIMER, place,
+    SEARCH_ID, SHADOW_ROOM, SIDE_LABEL_MAX, START_ID, Stage, StageKey, TRIM_DELAY_MS, TRIM_TIMER,
+    place,
     window_id, window_of,
 };
 
@@ -263,6 +264,10 @@ impl App {
             entries.len(),
         ) {
             entries.insert(at, separator());
+        }
+        // The magnifier sits beside Start; both open Muelle's own windows.
+        if self.config.search.enabled && self.config.search.dock_entry {
+            entries.insert(0, icon(SEARCH_ID, Role::Search, false));
         }
         if self.config.show_start {
             entries.insert(0, icon(START_ID, Role::Start, false));

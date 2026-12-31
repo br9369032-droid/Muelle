@@ -250,6 +250,7 @@ impl App {
             | Role::PinnedFolder
             | Role::Group
             | Role::Start
+            | Role::Search
             | Role::Window
             | Role::Separator => DropAction::Nothing,
         }

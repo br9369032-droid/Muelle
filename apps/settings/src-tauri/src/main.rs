@@ -409,8 +409,6 @@ fn main() {
             wallpapers::delete_wallpaper,
             search::search_status,
             search::suspend_search_hotkey,
-            search::rebuild_search_index,
-            search::clear_search_history,
             search::initial_section,
             wallpapers::slideshow::wallpaper_slideshow,
             wallpapers::slideshow::set_wallpaper_slideshow

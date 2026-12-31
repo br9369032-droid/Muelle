@@ -190,4 +190,53 @@ impl Gfx {
             Ok(())
         })
     }
+    /// The search magnifier: a white lens and handle on the search
+    /// section's green tile, matching Settings.
+    pub fn search_brush(&self, side: u32, margin: f32) -> Result<CompositionSurfaceBrush> {
+        let size = side as f32;
+        self.draw(side, side, |dc| {
+            let inset = size * margin;
+            let tile = D2D_RECT_F {
+                left: inset,
+                top: inset,
+                right: size - inset,
+                bottom: size - inset,
+            };
+            let radius = (size - 2.0 * inset) * 0.225;
+            // SAFETY: Brushes live for the duration of the drawing calls.
+            unsafe {
+                let green = dc.CreateSolidColorBrush(&hex(0x17944f), None)?;
+                dc.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: tile,
+                        radiusX: radius,
+                        radiusY: radius,
+                    },
+                    &green,
+                );
+                let white = dc.CreateSolidColorBrush(&rgb(1.0, 1.0, 1.0, 0.97), None)?;
+                let centre = size * 0.44;
+                let lens = D2D1_ELLIPSE {
+                    point: Vector2 { X: centre, Y: centre },
+                    radiusX: size * 0.20,
+                    radiusY: size * 0.20,
+                };
+                dc.DrawEllipse(&lens, &white, size * 0.075, None);
+                dc.DrawLine(
+                    Vector2 {
+                        X: size * 0.585,
+                        Y: size * 0.585,
+                    },
+                    Vector2 {
+                        X: size * 0.74,
+                        Y: size * 0.74,
+                    },
+                    &white,
+                    size * 0.085,
+                    None,
+                );
+            }
+            Ok(())
+        })
+    }
 }

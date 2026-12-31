@@ -188,7 +188,7 @@ pub struct View<'a> {
     pub rows: &'a [Row],
     pub selected: usize,
     pub caret_visible: bool,
-    pub indexing: bool,
+    pub everything_off: bool,
     pub look: Look,
     /// Set when the window is the full-screen launcher.
     pub launch: Option<&'a Launch>,
@@ -253,8 +253,11 @@ fn tint(material: Material, dark: bool) -> ((u8, u8, u8), f32) {
 
 fn background(look: &Look) -> D2D1_COLOR_F {
     let ((r, g, b), cover) = tint(look.material, look.dark);
+    // Nearly solid even on glass: over a white page the window must still
+    // read as a window of its own, not as part of the page. The blur stays
+    // behind it, but the tint does the separating.
     let alpha = if look.glass.is_translucent() {
-        (cover * look.opacity).clamp(0.12, 0.97)
+        (cover * look.opacity).clamp(0.92, 0.98)
     } else {
         1.0
     };
@@ -271,7 +274,7 @@ impl Palette {
         if look.dark {
             Self {
                 background,
-                rim: color(255, 255, 255, if translucent { 0.2 } else { 0.12 }),
+                rim: color(255, 255, 255, if translucent { 0.42 } else { 0.30 }),
                 highlight: color(r, g, b, 0.36),
                 text: color(242, 242, 245, 1.0),
                 // Bright enough over a light wallpaper seen through the glass.
@@ -286,11 +289,9 @@ impl Palette {
         } else {
             Self {
                 background,
-                rim: if translucent {
-                    color(255, 255, 255, 0.65)
-                } else {
-                    color(0, 0, 0, 0.12)
-                },
+                // Dark on light, whatever the glass: a white rim on a
+                // white page was invisible.
+                rim: color(0, 0, 0, if translucent { 0.45 } else { 0.38 }),
                 highlight: color(r, g, b, 0.18),
                 text: color(28, 28, 30, 1.0),
                 muted: color(98, 98, 106, 1.0),
@@ -897,25 +898,36 @@ impl Painter<'_> {
         }
     }
 
-    /// A thin edge, which tells the window apart from what is behind it.
+    /// The window's edge: a clear border plus a few fading inner rings
+    /// that stand in for a drop shadow (one drawn outside the window would
+    /// be clipped away), so the box separates from a white page too.
     fn draw_rim(&self) {
         // SAFETY: Drawing on the surface of the frame in progress.
         unsafe {
             let size = self.target.surface.GetSize();
+            let width = self.look.width.min(size.width);
+            for (inset, alpha) in [(3.5, 0.05), (2.5, 0.09), (1.5, 0.14)] {
+                let ring = D2D1_ROUNDED_RECT {
+                    rect: rect(inset, inset, width - inset, size.height - inset),
+                    radiusX: (self.look.corners - inset).max(0.0),
+                    radiusY: (self.look.corners - inset).max(0.0),
+                };
+                let mut shade = self.palette.rim;
+                shade.a = alpha;
+                self.target.brush.SetColor(&shade);
+                self.target
+                    .surface
+                    .DrawRoundedRectangle(&ring, &self.target.brush, 1.0, None);
+            }
             let rim = D2D1_ROUNDED_RECT {
-                rect: rect(
-                    0.5,
-                    0.5,
-                    self.look.width.min(size.width) - 0.5,
-                    size.height - 0.5,
-                ),
-                radiusX: (self.look.corners - 0.5).max(0.0),
-                radiusY: (self.look.corners - 0.5).max(0.0),
+                rect: rect(0.75, 0.75, width - 0.75, size.height - 0.75),
+                radiusX: (self.look.corners - 0.75).max(0.0),
+                radiusY: (self.look.corners - 0.75).max(0.0),
             };
             self.target.brush.SetColor(&self.palette.rim);
             self.target
                 .surface
-                .DrawRoundedRectangle(&rim, &self.target.brush, 1.0, None);
+                .DrawRoundedRectangle(&rim, &self.target.brush, 1.5, None);
         }
     }
 
@@ -1091,14 +1103,14 @@ impl Painter<'_> {
             self.palette.muted,
         );
         let mut right = self.look.text_right();
-        if view.indexing {
+        if view.everything_off {
             self.text(
-                view.strings.indexing,
+                view.strings.everything_off,
                 &self.formats.status,
-                rect(right - 80.0, 0.0, right, BAR_HEIGHT),
+                rect(right - 230.0, 0.0, right, BAR_HEIGHT),
                 self.palette.muted,
             );
-            right -= 90.0;
+            right -= 240.0;
         }
 
         let text: Vec<u16> = view.field.text().encode_utf16().collect();
@@ -1310,6 +1322,6 @@ mod tests {
         assert!(translucent.background.a < 1.0);
         assert_eq!(translucent.rim.a, blurred.rim.a);
         assert_eq!(solid.background.a, 1.0);
-        assert!(solid.rim.a < translucent.rim.a);
+        assert!(solid.rim.a > 0.25 && translucent.rim.a > 0.25);
     }
 }

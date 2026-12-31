@@ -44,6 +44,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "&Tắt tự ẩn",
     quit_dock: "Thoát &Muelle",
     start: "Start",
+    search: "Search",
     remove: "Gỡ bỏ",
     close_window: "&Đóng",
     ungroup: "&Hủy nhóm",

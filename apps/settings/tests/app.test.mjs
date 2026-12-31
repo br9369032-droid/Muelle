@@ -78,27 +78,11 @@ const base = {
     glass: true,
     opacity: 80,
     corners: 20,
-    showApps: true,
-    showSystemSettings: true,
-    showFolders: true,
-    showFiles: true,
-    showContents: true,
-    showDefinitions: true,
-    showCalculator: true,
-    contentResults: 3,
-    learn: true,
-    standardFolders: {
-      desktop: true,
-      documents: true,
-      downloads: true,
-      pictures: true,
-      music: true,
-      videos: true,
-    },
-    folders: [],
-    excludedFolders: [],
-    hiddenFiles: false,
-    refreshMinutes: 2,
+    everything: true,
+    everythingAutostart: true,
+    dockEntry: true,
+    windowX: null,
+    windowY: null,
   },
 };
 const settle = async () => {
@@ -321,6 +305,8 @@ function fixture(
               running: true,
               hotkey: loaded.search.hotkey,
               dictionary: true,
+              everything: true,
+              everythingVersion: "1.4.1.1032",
             };
           case "suspend_search_hotkey":
             galleryNative.suspends?.push(args.suspend);
@@ -2237,12 +2223,12 @@ test("search settings save the whole search group and leave the dock's alone", a
   });
 });
 
-test("reset keeps the folders the user added to search", async () => {
+test("reset keeps where the user dragged the search window", async () => {
   const added = {
     ...base.search,
     width: 900,
-    folders: ["D:\\Work"],
-    excludedFolders: ["D:\\Old"],
+    windowX: 120,
+    windowY: 240,
   };
   const view = fixture("system", { search: added });
   view.button(texts.en.resetButton);
@@ -2252,8 +2238,8 @@ test("reset keeps the folders the user added to search", async () => {
   await settle();
   const saved = view.calls.at(-1).search;
   assert.equal(saved.width, base.search.width);
-  assert.deepEqual(saved.folders, added.folders);
-  assert.deepEqual(saved.excludedFolders, added.excludedFolders);
+  assert.equal(saved.windowX, 120);
+  assert.equal(saved.windowY, 240);
 });
 
 test("Settings opens at the search page only when asked to", async () => {
@@ -2685,17 +2671,17 @@ test("sliders render the tactile pill track, ticks, vertical handle, and safe ed
     cleanup();
   }
 
-  // Unitless sliders (like maxRows) omit trailing spaces in aria-valuetext and readout.
+  // The search page's remaining slider is the launcher dim, in percent.
   const searchView = fixture("search", {
-    search: { ...base.search, maxRows: 8 },
+    search: { ...base.search, style: "both", launchDim: 30 },
   });
   const cleanupSearch = await searchView.mount();
   try {
     const html = renderToStaticMarkup(searchView.body());
-    assert.ok(html.includes('aria-valuetext="8"'));
+    assert.ok(html.includes('aria-valuetext="30%"'));
     assert.ok(
       html.includes(
-        '<output class="slider-value" aria-hidden="true">8</output>',
+        '<output class="slider-value" aria-hidden="true">30%</output>',
       ),
     );
   } finally {

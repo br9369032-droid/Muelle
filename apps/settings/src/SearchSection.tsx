@@ -5,12 +5,7 @@ import {
   type SearchMonitor,
   type SearchStatus,
   type SearchStyle,
-  type SearchTheme,
-  SEARCH_LIMITS,
-  clearSearchHistory,
   loadSearchStatus,
-  pickFolder,
-  rebuildSearchIndex,
   suspendSearchHotkey,
 } from "./config";
 import {
@@ -28,7 +23,6 @@ import { KindIcon, type KindId } from "./icons";
 
 /** The search process applies a change a moment after it is saved. */
 const STATUS_DELAY_MS = 700;
-const REFRESH_MINUTES = [1, 2, 5, 15, 60] as const;
 interface KeyPress {
   keyCode: number;
   ctrlKey: boolean;
@@ -95,7 +89,6 @@ export function SearchSection({
   const [recording, setRecording] = useState(false);
   const [rejected, setRejected] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [cleared, setCleared] = useState(false);
   const held = useRef(false);
   /** The key release that follows a recorded press must not press the button. */
   const swallowRelease = useRef(false);
@@ -117,7 +110,7 @@ export function SearchSection({
       window.clearTimeout(timer);
       window.removeEventListener("focus", read);
     };
-  }, [search.enabled, search.hotkey, search.everything]);
+  }, [search.enabled, search.hotkey, search.everything, search.everythingAutostart]);
 
   // WebView2 intercepts OS/browser accelerators such as Alt+Space before DOM
   // keydown; the native controller forwards them here while recording.
@@ -181,14 +174,6 @@ export function SearchSection({
   };
   stopRecordingRef.current = stopRecording;
 
-  const addFolder = (list: "folders" | "excludedFolders") => {
-    run(async () => {
-      const folder = await pickFolder(null);
-      if (folder && !search[list].includes(folder))
-        onChange({ [list]: [...search[list], folder] });
-    });
-  };
-
   const shortcutHint = recording
     ? rejected
       ? t.searchShortcutInvalid
@@ -204,22 +189,7 @@ export function SearchSection({
             : t.searchShortcutHint;
 
   const toggle = (
-    key:
-      | "keepQuery"
-      | "closeOnBlur"
-      | "compact"
-      | "headers"
-      | "glass"
-      | "showApps"
-      | "showSystemSettings"
-      | "showFolders"
-      | "showFiles"
-      | "showContents"
-      | "showDefinitions"
-      | "showCalculator"
-      | "learn"
-      | "everything"
-      | "hiddenFiles",
+    key: "everything" | "everythingAutostart" | "dockEntry",
     label: string,
     hint?: string,
     kind?: KindId,
@@ -227,50 +197,11 @@ export function SearchSection({
     <Row icon={kind && <KindIcon kind={kind} />} label={label} hint={hint}>
       <Toggle
         label={label}
-        checked={search[key]}
+        checked={search[key] !== false}
         onChange={(on) => onChange({ [key]: on })}
       />
     </Row>
   );
-
-  const folderList = (list: "folders" | "excludedFolders", label: string) => (
-    <>
-      <Row
-        icon={<KindIcon kind={list === "folders" ? "added" : "excluded"} />}
-        label={label}
-      >
-        <button type="button" className="push" onClick={() => addFolder(list)}>
-          {t.searchAddFolder}
-        </button>
-      </Row>
-      {search[list].map((folder) => (
-        <div className="list-item" key={folder}>
-          <span dir="ltr">{folder}</span>
-          <button
-            type="button"
-            className="push"
-            aria-label={`${t.searchRemove}: ${folder}`}
-            onClick={() =>
-              onChange({
-                [list]: search[list].filter((other) => other !== folder),
-              })
-            }
-          >
-            {t.searchRemove}
-          </button>
-        </div>
-      ))}
-    </>
-  );
-
-  const standard = [
-    ["desktop", t.searchDesktop],
-    ["documents", t.searchDocuments],
-    ["downloads", t.searchDownloads],
-    ["pictures", t.searchPictures],
-    ["music", t.searchMusic],
-    ["videos", t.searchVideos],
-  ] as const;
 
   return (
     <>
@@ -402,199 +333,43 @@ export function SearchSection({
         </p>
       ) : null}
       {search.enabled ? (
-        <>
-          <Card title={t.searchGroupAppearance}>
-            <Row label={t.searchTheme}>
-              <Select<SearchTheme>
-                label={t.searchTheme}
-                value={search.theme}
-                options={[
-                  { value: "dock", label: t.searchThemeDock },
-                  { value: "windows", label: t.searchThemeWindows },
-                  { value: "light", label: t.searchThemeLight },
-                  { value: "dark", label: t.searchThemeDark },
-                ]}
-                onChange={(theme) => onChange({ theme })}
-              />
-            </Row>
-            {toggle("glass", t.searchGlass, t.searchGlassHint)}
-            <SubRow label={t.searchOpacity} open={search.glass}>
-              <Slider
-                label={t.searchOpacity}
-                value={search.opacity}
-                {...SEARCH_LIMITS.opacity}
-                unit="%"
-                onChange={(opacity) => onChange({ opacity })}
-              />
-            </SubRow>
-            <Row label={t.searchCorners}>
-              <Slider
-                label={t.searchCorners}
-                value={search.corners}
-                {...SEARCH_LIMITS.corners}
-                onChange={(corners) => onChange({ corners })}
-              />
-            </Row>
-          </Card>
-          <Card title={t.searchGroupWindow}>
-            {toggle("keepQuery", t.searchKeepQuery)}
-            {toggle("closeOnBlur", t.searchCloseOnBlur)}
-            <Row label={t.searchWidth}>
-              <Slider
-                label={t.searchWidth}
-                value={search.width}
-                {...SEARCH_LIMITS.width}
-                onChange={(width) => onChange({ width })}
-              />
-            </Row>
-            <Row label={t.searchPosition}>
-              <Slider
-                label={t.searchPosition}
-                value={search.position}
-                {...SEARCH_LIMITS.position}
-                unit="%"
-                onChange={(position) => onChange({ position })}
-              />
-            </Row>
-            <Row label={t.searchRows}>
-              <Slider
-                label={t.searchRows}
-                value={search.maxRows}
-                {...SEARCH_LIMITS.maxRows}
-                unit=""
-                onChange={(maxRows) => onChange({ maxRows })}
-              />
-            </Row>
-            {toggle("compact", t.searchCompact)}
-            {toggle("headers", t.searchHeaders)}
-            <p className="card-note row-hint">{t.searchWindowHint}</p>
-          </Card>
-          <Card title={t.searchGroupResults}>
-            {toggle("showApps", t.searchShowApps, undefined, "apps")}
-            {toggle(
-              "showSystemSettings",
-              t.searchShowSystemSettings,
-              undefined,
-              "settings",
-            )}
-            {toggle("showFolders", t.searchShowFolders, undefined, "folders")}
-            {toggle("showFiles", t.searchShowFiles, undefined, "files")}
-            {toggle(
-              "showContents",
-              t.searchShowContents,
-              t.searchShowContentsHint,
-              "contents",
-            )}
-            <SubRow label={t.searchContentResults} open={search.showContents}>
-              <Slider
-                label={t.searchContentResults}
-                value={search.contentResults}
-                {...SEARCH_LIMITS.contentResults}
-                unit=""
-                onChange={(contentResults) => onChange({ contentResults })}
-              />
-            </SubRow>
-            {toggle(
-              "showDefinitions",
-              t.searchShowDefinitions,
-              status?.dictionary === false
-                ? t.searchDictionaryMissing
-                : undefined,
-              "definitions",
-            )}
-            {toggle(
-              "showCalculator",
-              t.searchShowCalculator,
-              undefined,
-              "calculator",
-            )}
-            {toggle("learn", t.searchLearn, undefined, "learn")}
-            <Row
-              icon={<KindIcon kind="history" />}
-              label={t.searchHistory}
-              hint={cleared ? t.searchHistoryCleared : undefined}
-            >
-              <button
-                type="button"
-                className="push"
-                onClick={() =>
-                  run(() => clearSearchHistory().then(() => setCleared(true)))
-                }
-              >
-                {t.searchHistoryClear}
-              </button>
-            </Row>
-          </Card>
-          <Card title={t.searchGroupFiles}>
-            <Row
+        <Card title={t.searchGroupFiles}>
+          <Row
+            icon={<KindIcon kind="everything" />}
+            label={t.searchEverything}
+            hint={
+              status
+                ? status.everything
+                  ? status.everythingVersion
+                    ? `${t.searchEverythingConnected} · ${status.everythingVersion}`
+                    : t.searchEverythingConnected
+                  : t.searchEverythingNotRunning
+                : t.searchEverythingHint
+            }
+          >
+            <Toggle
               label={t.searchEverything}
-              hint={
-                status
-                  ? status.everything
-                    ? t.searchEverythingConnected
-                    : t.searchEverythingNotRunning
-                  : t.searchEverythingHint
-              }
+              checked={search.everything !== false}
+              onChange={(everything) => onChange({ everything })}
+            />
+          </Row>
+          {toggle(
+            "everythingAutostart",
+            t.searchEverythingAutostart,
+            t.searchEverythingAutostartHint,
+            "everything",
+          )}
+          {toggle("dockEntry", t.searchDockEntry, t.searchDockEntryHint, "dockEntry")}
+          <Row label={t.searchRestoreCenter} hint={t.searchRestoreCenterHint}>
+            <button
+              type="button"
+              className="push"
+              onClick={() => onChange({ windowX: null, windowY: null })}
             >
-              <Toggle
-                label={t.searchEverything}
-                checked={search.everything !== false}
-                onChange={(everything) => onChange({ everything })}
-              />
-            </Row>
-            {search.everything !== false ? (
-              <p className="card-note row-hint">
-                {t.searchEverythingFoldersNote}
-              </p>
-            ) : null}
-            {standard.map(([key, label]) => (
-              <Row icon={<KindIcon kind={key} />} label={label} key={key}>
-                <Toggle
-                  label={label}
-                  checked={search.standardFolders[key]}
-                  onChange={(on) =>
-                    onChange({
-                      standardFolders: { ...search.standardFolders, [key]: on },
-                    })
-                  }
-                />
-              </Row>
-            ))}
-            {folderList("folders", t.searchFolders)}
-            {folderList("excludedFolders", t.searchExcluded)}
-            {toggle("hiddenFiles", t.searchHiddenFiles, undefined, "hidden")}
-            <Row icon={<KindIcon kind="refresh" />} label={t.searchRefresh}>
-              <Select
-                label={t.searchRefresh}
-                value={String(search.refreshMinutes)}
-                // A value written by hand stays listed.
-                options={[
-                  ...new Set([...REFRESH_MINUTES, search.refreshMinutes]),
-                ]
-                  .sort((a, b) => a - b)
-                  .map((minutes) => ({
-                    value: String(minutes),
-                    label: t.searchMinutes.replace(
-                      "{minutes}",
-                      String(minutes),
-                    ),
-                  }))}
-                onChange={(minutes) =>
-                  onChange({ refreshMinutes: Number(minutes) })
-                }
-              />
-            </Row>
-            <Row icon={<KindIcon kind="index" />} label={t.searchRebuild}>
-              <button
-                type="button"
-                className="push"
-                onClick={() => run(rebuildSearchIndex)}
-              >
-                {t.searchRebuildAction}
-              </button>
-            </Row>
-          </Card>
-        </>
+              {t.searchRestoreCenter}
+            </button>
+          </Row>
+        </Card>
       ) : null}
     </>
   );

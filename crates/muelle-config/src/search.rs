@@ -136,40 +136,13 @@ pub enum SearchStyle {
     Spotlight,
 }
 
-/// The standard user folders that are searched by name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct StandardFolders {
-    pub desktop: bool,
-    pub documents: bool,
-    pub downloads: bool,
-    pub pictures: bool,
-    pub music: bool,
-    pub videos: bool,
-}
-
-impl Default for StandardFolders {
-    fn default() -> Self {
-        Self {
-            desktop: true,
-            documents: true,
-            downloads: true,
-            pictures: true,
-            music: true,
-            videos: true,
-        }
-    }
-}
-
 pub const SEARCH_WIDTH_RANGE: (u32, u32) = (520, 960);
 /// Distance from the top of the screen, in percent of its height.
 pub const SEARCH_POSITION_RANGE: (u32, u32) = (0, 40);
 pub const SEARCH_ROWS_RANGE: (u32, u32) = (4, 12);
-pub const SEARCH_CONTENT_RESULTS_RANGE: (u32, u32) = (1, 6);
 /// How solid the glass is, in percent.
 pub const SEARCH_OPACITY_RANGE: (u32, u32) = (30, 95);
 pub const SEARCH_CORNERS_RANGE: (u32, u32) = (0, 28);
-const REFRESH_RANGE: (u32, u32) = (1, 120);
 
 /// The search window's settings. Missing fields use their default values.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -210,28 +183,26 @@ pub struct SearchConfig {
     /// Whether sections have headings.
     pub headers: bool,
 
-    pub show_apps: bool,
-    pub show_system_settings: bool,
-    pub show_folders: bool,
-    pub show_files: bool,
-    pub show_contents: bool,
-    pub show_definitions: bool,
-    pub show_calculator: bool,
-    /// Matches inside files shown among ordinary results.
-    pub content_results: u32,
-    /// Whether things opened often rank higher.
-    pub learn: bool,
-
-    /// Search the whole disk by file name through a running Everything
-    /// (voidtools) as well as the local index. When Everything is not
-    /// running the local index answers alone, so this is on by default.
+    /// Whole-disk file-name search through Everything (voidtools). The
+    /// bundled portable copy is started by Muelle (see
+    /// `everything_autostart`); an Everything the user already runs is used
+    /// as it is. When neither is running, file and folder results are
+    /// simply absent: there is no local file index any more.
     pub everything: bool,
-    pub standard_folders: StandardFolders,
-    /// Folders indexed in addition to the standard user folders.
-    pub folders: Vec<String>,
-    pub excluded_folders: Vec<String>,
-    pub hidden_files: bool,
-    pub refresh_minutes: u32,
+    /// Start the bundled portable Everything (in `everything\` beside the
+    /// executable, its data in `data\everything\`) when Muelle starts, and
+    /// close it again when Muelle closes. It runs as the current user with
+    /// folder indexing only: no Everything service is installed and no
+    /// administrator rights are asked for. An Everything that is already
+    /// running is never started twice and never closed by Muelle.
+    pub everything_autostart: bool,
+    /// A magnifier in the Dock that opens the search window, beside the
+    /// shortcut and the menu bar's button. All three open the same window.
+    pub dock_entry: bool,
+    /// Where the search window was dragged to, in screen coordinates.
+    /// `None` opens it centred, at `position` per cent from the top.
+    pub window_x: Option<i32>,
+    pub window_y: Option<i32>,
 }
 
 impl Default for SearchConfig {
@@ -254,31 +225,13 @@ impl Default for SearchConfig {
             max_rows: 10,
             compact: false,
             headers: false,
-            show_apps: true,
-            show_system_settings: true,
-            show_folders: true,
-            show_files: true,
-            show_contents: true,
-            show_definitions: true,
-            show_calculator: true,
-            content_results: 3,
-            learn: true,
             everything: true,
-            standard_folders: StandardFolders::default(),
-            folders: Vec::new(),
-            excluded_folders: Vec::new(),
-            hidden_files: false,
-            refresh_minutes: 2,
+            everything_autostart: true,
+            dock_entry: true,
+            window_x: None,
+            window_y: None,
         }
     }
-}
-
-fn tidy_folders(folders: Vec<String>) -> Vec<String> {
-    folders
-        .into_iter()
-        .map(|folder| folder.trim().trim_matches('"').to_owned())
-        .filter(|folder| !folder.is_empty())
-        .collect()
 }
 
 impl SearchConfig {
@@ -311,10 +264,6 @@ impl SearchConfig {
         self.corners = clamp(self.corners, SEARCH_CORNERS_RANGE);
         self.position = clamp(self.position, SEARCH_POSITION_RANGE);
         self.max_rows = clamp(self.max_rows, SEARCH_ROWS_RANGE);
-        self.content_results = clamp(self.content_results, SEARCH_CONTENT_RESULTS_RANGE);
-        self.refresh_minutes = clamp(self.refresh_minutes, REFRESH_RANGE);
-        self.folders = tidy_folders(self.folders);
-        self.excluded_folders = tidy_folders(self.excluded_folders);
         self
     }
 }
@@ -394,12 +343,10 @@ mod tests {
         let mut changed = SearchConfig {
             enabled: false,
             monitor: SearchMonitor::Primary,
-            folders: vec!["D:\\Work".into()],
             theme: SearchTheme::Light,
             glass: false,
             ..SearchConfig::default()
         };
-        changed.standard_folders.music = false;
         let restored: SearchConfig = serde_json::from_str(&serde_json::to_string(&changed)?)?;
         assert_eq!(restored.sanitized(), changed);
         let unknown: SearchConfig = serde_json::from_str(r#"{"monitor":"future"}"#)?;
@@ -408,7 +355,7 @@ mod tests {
         let legacy: SearchConfig = serde_json::from_str(
             r#"{"engine":"future-engine","customSearch":"https://example.com/?q={query}",
                 "keywordsEnabled":true,"keywords":[{"word":"yt","url":"https://example.com/{query}"}],
-                "showWebSearch":true,"showAddresses":true}"#,
+                "showWebSearch":true,"showAddresses":true,"showFiles":false,"learn":false,"folders":["D:\\\\Work"],"refreshMinutes":5,"standardFolders":{"desktop":false}}"#,
         )?;
         assert_eq!(legacy, SearchConfig::default());
         Ok(())
@@ -420,12 +367,10 @@ mod tests {
             hotkey: "Shift+A".into(),
             width: 5,
             max_rows: 999,
-            folders: vec!["  ".into(), "\"D:\\Work\"".into()],
             ..SearchConfig::default()
         }
         .sanitized();
         assert_eq!(config.hotkey, "Win+S");
         assert_eq!((config.width, config.max_rows), (520, 12));
-        assert_eq!(config.folders, ["D:\\Work"]);
     }
 }

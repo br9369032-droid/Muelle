@@ -344,6 +344,10 @@ impl App {
                 None
             }
             Role::Start => Some(self.open_start(self.start_anchor())),
+            Role::Search => {
+                crate::search_worker::open();
+                None
+            }
             Role::Window => window_of(&id).and_then(|hwnd| self.activating(vec![hwnd])),
             Role::PinnedFolder => {
                 if folder_was_open.as_deref() != Some(id.as_str()) {

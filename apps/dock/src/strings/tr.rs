@@ -44,6 +44,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "&Gizlemeyi Kapat",
     quit_dock: "&Muelle’den Çık",
     start: "Başlat",
+    search: "Search",
     remove: "Kaldır",
     close_window: "&Kapat",
     ungroup: "Grubu &Çöz",

@@ -198,6 +198,21 @@ const line = (d: string, color = "#fff") => (
 /** What the search can find and where it looks, told apart by color in lists
  * that would otherwise be rows of words. */
 const KINDS = {
+  // Everything's magnifier, on the search section's green.
+  everything: [
+    ["#4fd08a", "#17944f"],
+    <>
+      <circle cx="10.8" cy="10.8" r="5.2" fill="none" stroke="#fff" strokeWidth="2" />
+      {line("m14.8 14.8 4 4")}
+    </>,
+  ],
+  dockEntry: [
+    BLUE,
+    <>
+      <circle cx="10.8" cy="10.8" r="5.2" fill="none" stroke="#fff" strokeWidth="2" />
+      {line("m14.8 14.8 4 4")}
+    </>,
+  ],
   apps: [BLUE, line("M12 6 7.5 17.5M12 6l4.5 11.5M6 14.3h12")],
   settings: [GREY, GLYPHS.system],
   folders: [["#5cc8f5", "#1f8fd6"], <path d={FOLDER} fill="#fff" />],

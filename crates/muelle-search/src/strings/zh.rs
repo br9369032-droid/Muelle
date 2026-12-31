@@ -2,7 +2,7 @@ use super::Strings;
 
 pub const STRINGS: Strings = Strings {
     placeholder: "搜索",
-    indexing: "正在建立索引\u{2026}",
+    everything_off: "Everything 未运行，文件搜不到",
     top_hit: "最佳匹配",
     applications: "应用",
     system_settings: "系统设置",

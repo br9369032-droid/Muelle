@@ -14,7 +14,6 @@ mod contents;
 mod dates;
 mod dictionary;
 mod everything;
-mod history;
 mod hotkey;
 mod icons;
 mod ime;
@@ -30,6 +29,7 @@ mod strings;
 mod surface;
 pub mod textfield;
 mod uninstall;
+mod usage;
 
 pub use app::run;
 

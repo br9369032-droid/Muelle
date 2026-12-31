@@ -44,6 +44,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "&خاموش‌کردن پنهان‌سازی",
     quit_dock: "خروج از &Muelle",
     start: "شروع",
+    search: "Search",
     remove: "حذف",
     close_window: "&بستن",
     ungroup: "&لغو گروه‌بندی",

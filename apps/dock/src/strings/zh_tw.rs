@@ -12,6 +12,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "關閉自動隱藏",
     quit_dock: "退出 Muelle",
     start: "開始",
+    search: "搜尋",
     remove: "移除",
     close_window: "關閉",
     ungroup: "取消分組",

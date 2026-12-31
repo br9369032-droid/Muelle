@@ -12,6 +12,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "स्वचालित रूप से छिपाना बंद करें",
     quit_dock: "Muelle से बाहर निकलें",
     start: "स्टार्ट",
+    search: "Search",
     remove: "हटाएँ",
     close_window: "बंद करें",
     ungroup: "समूह हटाएँ",

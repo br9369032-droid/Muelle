@@ -16,7 +16,7 @@ use windows::Win32::System::Search::{
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{GUID, HSTRING, IUnknown, Interface, Result, w};
 
-use crate::index::{self, Options};
+use crate::index;
 use crate::search::{Entry, Kind};
 
 /// Waits for a pause in typing before querying.
@@ -33,7 +33,6 @@ pub struct Request {
     pub id: u64,
     pub terms: Vec<String>,
     pub limit: usize,
-    pub options: Options,
 }
 
 pub struct Response {
@@ -79,15 +78,15 @@ pub fn spawn(window: HWND, message: u32) -> (Sender<Request>, Receiver<Response>
 /// The newest matching documents, then the newest of any other matching files.
 fn find(session: &IDBCreateCommand, request: &Request) -> Vec<Entry> {
     let mut found: Vec<Entry> = Vec::new();
-    let options = &request.options;
-    if options.roots.is_empty() {
+    let roots = index::content_roots();
+    if roots.is_empty() {
         return found;
     }
     for documents_only in [true, false] {
         // Extra rows make up for the ones filtered out.
         let query = sql(
             &request.terms,
-            &options.roots,
+            &roots,
             documents_only,
             request.limit * 4,
         );
@@ -96,7 +95,7 @@ fn find(session: &IDBCreateCommand, request: &Request) -> Vec<Entry> {
             if found.len() == request.limit {
                 return found;
             }
-            if let Some(file) = entry(&url, options)
+            if let Some(file) = entry(&url)
                 && found.iter().all(|f| f.target != file.target)
             {
                 found.push(file);
@@ -151,16 +150,15 @@ fn sql(
     )
 }
 
-/// Turns a `file:C:/...` address into a result, skipping tool folders,
-/// excluded folders and, unless wanted, hidden ones.
-fn entry(url: &str, options: &Options) -> Option<Entry> {
+/// Turns a `file:C:/...` address into a result, skipping tool folders
+/// and hidden ones.
+fn entry(url: &str) -> Option<Entry> {
     let path = url.strip_prefix("file:")?.replace('/', "\\");
     let (folders, name) = path.rsplit_once('\\')?;
-    let hidden = |part: &str| !options.hidden && part.starts_with('.');
     let buried = folders
         .split('\\')
-        .any(|part| hidden(part) || index::is_noise(part));
-    if buried || hidden(name) || name.starts_with("~$") || options.excludes(&path) {
+        .any(|part| part.starts_with('.') || index::is_noise(part));
+    if buried || name.starts_with('.') || name.starts_with("~$") {
         return None;
     }
     let modified = std::fs::metadata(&path)
@@ -280,7 +278,6 @@ fn execute(session: &IDBCreateCommand, query: &str) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use muelle_config::SearchConfig;
     use std::path::PathBuf;
 
     #[test]
@@ -296,10 +293,6 @@ mod tests {
 
     #[test]
     fn converts_addresses_to_files() {
-        let excluded = [PathBuf::from("C:\\p\\old")];
-        let options = Options::from_parts(Vec::new(), &excluded, false);
-        let entry = |url| entry(url, &options);
-        assert!(entry("file:C:/p/old/x.txt").is_none());
         let found = entry("file:C:/Users/me/Documents/My Notes.txt").unwrap();
         assert_eq!(found.name, "My Notes.txt");
         assert_eq!(found.target, "C:\\Users\\me\\Documents\\My Notes.txt");
@@ -316,8 +309,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let session = connect().unwrap();
-        let options = Options::new(&SearchConfig::default());
-        let roots = options.roots.clone();
+        let roots = index::content_roots();
         for text in ["report", "game version", "the", "zzqqxxjj"] {
             let start = std::time::Instant::now();
             let found = execute(&session, &sql(&terms(text), &roots, false, 40));
@@ -327,7 +319,6 @@ mod tests {
                 id: 0,
                 terms: terms(text),
                 limit: 10,
-                options: options.clone(),
             };
             assert!(find(&session, &request).len() <= 10);
             println!(

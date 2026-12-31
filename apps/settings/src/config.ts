@@ -18,3 +18,473 @@ export type Language =
   | "tr"
   | "vi"
   | "it";
+/** What the menu bar clock shows. */
+export type ClockFormat = "full" | "day" | "time";
+export type GenieSpeed = "normal" | "fast" | "faster";
+/** Which apps open their window previews while hovered. */
+export type WindowPreviews = "always" | "multiple" | "never";
+/** The user's own mascot, as `muelle_config::MascotDesign` saves it. */
+export type MascotDesign = { name: string } & Record<string, unknown>;
+/** Maximum saved custom mascots kept in Settings (mirrors `muelle-config`). */
+export const MAX_CUSTOM_MASCOTS = 8;
+
+export const mascotDesignKey = (design: MascotDesign) => JSON.stringify(design);
+
+export function savedMascotDesigns(
+  config: Pick<Config, "mascotDesign" | "mascotDesigns"> | null | undefined,
+): MascotDesign[] {
+  if (!config) return [];
+  const seen = new Set<string>();
+  const out: MascotDesign[] = [];
+  for (const design of config.mascotDesigns ?? []) {
+    if (!design || typeof design.name !== "string") continue;
+    const key = mascotDesignKey(design);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(design);
+    if (out.length >= MAX_CUSTOM_MASCOTS) break;
+  }
+  if (config.mascotDesign && typeof config.mascotDesign.name === "string") {
+    const key = mascotDesignKey(config.mascotDesign);
+    if (!seen.has(key)) {
+      if (out.length >= MAX_CUSTOM_MASCOTS) out.shift();
+      out.push(config.mascotDesign);
+    }
+  }
+  return out;
+}
+
+export function addMascotDesign(
+  list: readonly MascotDesign[],
+  design: MascotDesign,
+): MascotDesign[] {
+  const key = mascotDesignKey(design);
+  if (list.some((item) => mascotDesignKey(item) === key)) {
+    return [...list];
+  }
+  const next = [...list, design];
+  return next.length > MAX_CUSTOM_MASCOTS
+    ? next.slice(next.length - MAX_CUSTOM_MASCOTS)
+    : next;
+}
+
+export function removeMascotDesign(
+  list: readonly MascotDesign[],
+  index: number,
+  active: MascotDesign | null,
+  character: MascotCharacter | undefined,
+): Pick<Config, "mascotDesigns" | "mascotDesign"> & {
+  mascotCharacter?: MascotCharacter;
+} {
+  const removed = list[index];
+  const mascotDesigns = list.filter((_, i) => i !== index);
+  const removedWasActive =
+    Boolean(removed && active) &&
+    mascotDesignKey(removed) === mascotDesignKey(active!);
+  if (!removedWasActive) {
+    return { mascotDesigns, mascotDesign: active };
+  }
+  const fallback =
+    mascotDesigns[Math.min(index, mascotDesigns.length - 1)] ?? null;
+  return {
+    mascotDesigns,
+    mascotDesign: fallback,
+    ...(fallback === null && character === "custom"
+      ? { mascotCharacter: "santa" as MascotCharacter }
+      : {}),
+  };
+}
+/** Its poses side by side, and one pose's size in cells. */
+export interface MascotArt {
+  src: string;
+  width: number;
+  height: number;
+}
+export interface MadeMascot {
+  design: MascotDesign;
+  art: MascotArt;
+}
+export type MascotCharacter =
+  "custom" | "cat" | "fox" | "capybara" | "mochi" | "girl" | "santa";
+export type DockPosition = "left" | "bottom" | "right";
+export type DockApps = "all" | "display";
+export type DockDensity = "compact" | "normal" | "spacious";
+export type DockAutoHideSpeed = "smooth" | "normal" | "fast";
+/** View of the existing two settings; saved atomically as a mutually exclusive pair. */
+export type DockHidingMode = "visible" | "automatic" | "intelligent";
+/** What icon tiles are made of. */
+export type IconTileStyle = "light" | "dark" | "tinted";
+/** Icons as they are, or on tiles (`iconTiles`), on the Dock and Launchpad. */
+export type IconStyle = "original" | IconTileStyle;
+/** File Explorer on the Dock: Windows' icon or macOS's Finder. */
+export type ExplorerIcon = "native" | "finder";
+/** Start on the Dock: the logo on a blue tile, or the logo alone. */
+export type StartIcon = "tile" | "logo";
+/** `auto` follows Windows' light or dark mode. */
+export type Appearance =
+  "auto" | "light" | "dark" | "frosted" | "clear" | "liquidGlass";
+export type SearchMonitor = "mouse" | "active" | "primary";
+export type SearchStyle = "spotlight" | "launchpad" | "both";
+export type SearchTheme = "dock" | "windows" | "light" | "dark";
+/** Mirrors `muelle_config::SearchConfig`. */
+export interface SearchConfig {
+  enabled: boolean;
+  hotkey: string;
+  monitor: SearchMonitor;
+  keepQuery: boolean;
+  style: SearchStyle;
+  launchBlur: boolean;
+  launchDim: number;
+  theme: SearchTheme;
+  glass: boolean;
+  opacity: number;
+  corners: number;
+  closeOnBlur: boolean;
+  width: number;
+  position: number;
+  maxRows: number;
+  compact: boolean;
+  headers: boolean;
+  /** Whole-disk file-name search through Everything. */
+  everything: boolean;
+  /** Start the bundled portable Everything with Muelle (no service, no
+   * administrator rights; folder indexing of every fixed drive). */
+  everythingAutostart: boolean;
+  /** A magnifier in the Dock that opens the search window. */
+  dockEntry: boolean;
+  /** Where the search window was dragged to; null opens it centred. */
+  windowX: number | null;
+  windowY: number | null;
+}
+
+/** The ranges `muelle_config` keeps these settings within. */
+export const SEARCH_LIMITS = {
+  width: { min: 520, max: 960 },
+  opacity: { min: 30, max: 95 },
+  corners: { min: 0, max: 28 },
+  position: { min: 0, max: 40 },
+  maxRows: { min: 4, max: 12 },
+} as const;
+
+/** Mirrors `muelle_config::MenuBarIcon`. */
+export type MenuBarIcon = "ring" | "windows" | "macos" | "custom";
+/** Why a picture was refused: `muelle_shell::menu_icon::Problem` codes. */
+export type IconProblem = "format" | "size" | "square" | "dimensions" | "save";
+
+/** `muelle-config`'s `DesktopDate`. */
+export interface DesktopDate {
+  enabled: boolean;
+  size: number;
+  color: "auto" | "wallpaper" | "light" | "dark" | "custom";
+  customColor: string;
+  opacity: number;
+  shadow: boolean;
+  font: "futuristic" | "modern" | "file";
+  fontFile: string | null;
+  spacing: number;
+  align: "left" | "center" | "right";
+  uppercase: boolean;
+  showDate: boolean;
+  format: "styled" | "regional";
+  showTime: boolean;
+  locked: boolean;
+}
+/** In ten-thousandths of its display. */
+export interface DesktopDatePlace {
+  x: number;
+  y: number;
+  monitor: string | null;
+}
+export interface DesktopDatePreview {
+  words: { day: string; date: string; time: string };
+  color: string;
+  light: boolean;
+}
+/** Data URIs. */
+export interface DateFonts {
+  display: string;
+  text: string;
+  own: string | null;
+}
+
+/** Mirrors `muelle_config::Config`. */
+export interface Config {
+  version: number;
+  pinned: string[];
+  recent: string[];
+  autoHide: boolean;
+  smartHide: boolean;
+  iconSize: number;
+  magnification: boolean;
+  magnifiedSize: number;
+  dockPosition: DockPosition;
+  /** Optional per-display dock edge overrides when `dockAllDisplays` is on. */
+  dockPositionByDisplay?: Record<string, DockPosition>;
+  dockMonitor: string | null;
+  /** Show simultaneous Docks on every connected display at the same time. */
+  dockAllDisplays?: boolean;
+  dockApps?: DockApps;
+  dockEdgeGap: number;
+  /** Space between the dock and maximized windows; 0 lets them touch. */
+  dockWindowGap?: number;
+  dockDensity: DockDensity;
+  /** Every app, folder and the Trash on the same rounded tile (#195). */
+  iconTiles?: boolean;
+  iconTileStyle?: IconTileStyle;
+  explorerIcon?: ExplorerIcon;
+  startIcon?: StartIcon;
+  /** `#rrggbb` for tinted tiles; empty follows Windows' accent. */
+  iconTint?: string;
+  /** Tiles chosen by hand from an icon's menu: `#rrggbb`, or `none` to keep
+   * that icon as it is. Keyed by the Dock item's id. */
+  iconTileColors?: Record<string, string>;
+  /** Percentage scale for enclosed squircle Dock icons outside Compact spacing (#236). */
+  iconTileScale?: number;
+  dockAutoHideSpeed: DockAutoHideSpeed;
+  showStart: boolean;
+  /** A tap of the Windows key opens Start on the display with the pointer. */
+  startOnPointerDisplay?: boolean;
+  genie: boolean;
+  genieSpeed: GenieSpeed;
+  showMinimized: boolean;
+  showOtherWorkspaces: boolean;
+  windowPreviews: WindowPreviews;
+  clickShowsWindows: boolean;
+  jumpLists: boolean;
+  menuBar: boolean;
+  menuBarAutoHide: boolean;
+  menuBarSmartHide?: boolean;
+  /** A bell at the right end of the menu bar that opens the notification center. */
+  menuBarNotifications: boolean;
+  /** What the clock opens (an app, shortcut or URI); null for the notification center. */
+  menuBarClockTarget: string | null;
+  accessoryBattery: boolean;
+  /** The menu bar's tray icons, as dragged there. */
+  menuBarTrayOrder?: string[];
+  menuBarSystemMonitor?: boolean;
+  /** The menu bar on every display, not only the primary one. */
+  menuBarAllDisplays?: boolean;
+  /** As on macOS, the bar of a display not in use dims. */
+  menuBarDimInactive?: boolean;
+  /** An always visible bar takes the maximized window's colour. */
+  menuBarWindowTint?: boolean;
+  /** Size of the items on the right of the menu bar (icon font size). */
+  menuBarIconSize?: number;
+  menuBarIconSpacing?: number;
+  menuBarClockFormat?: ClockFormat;
+  menuBarClockSize?: number;
+  showIndicators: boolean;
+  showRecents: boolean;
+  /** A divider between pinned apps and running apps that are not pinned. */
+  separatePinned?: boolean;
+  bounceOnOpen: boolean;
+  /** The soft highlight that sweeps across the Dock's glass. */
+  dockShimmer?: boolean;
+  /** The Santa hat, snow, and glass frost on the Dock. */
+  holidayTheme?: boolean;
+  /** The day, the date and the time on the desktop. */
+  desktopDate?: DesktopDate;
+  desktopDatePlace?: DesktopDatePlace;
+  mascot: boolean;
+  mascotCharacter?: MascotCharacter;
+  mascotDesign?: MascotDesign | null;
+  mascotDesigns?: MascotDesign[];
+  mascotAlwaysVisible?: boolean;
+  language: Language;
+  appearance: Appearance;
+  /** The menu bar's own theme; null (or missing) gives it the dock's. */
+  menuBarAppearance: Appearance | null;
+  /** A folder to add to the dock, which keeps it with its other folders; reads back as null. */
+  shortcutsFolder: string | null;
+  search: SearchConfig;
+  menuBarCircle?: boolean;
+  menuBarCircleMenu?: boolean;
+  menuBarCircleExtraActions?: boolean;
+  menuBarIcon?: MenuBarIcon;
+  menuBarIconFile?: string | null;
+}
+
+export const ICON_SIZE = { min: 24, max: 96 } as const;
+export const ICON_TILE_SCALE = { min: 75, max: 125, default: 100 } as const;
+export const DOCK_EDGE_GAP = { min: 0, max: 32 } as const;
+export const DOCK_WINDOW_GAP = { min: 0, max: 32 } as const;
+export const MAX_MAGNIFIED_SIZE = 160;
+
+export const loadConfig = () => invoke<Config>("get_config");
+/** A `.catch` handler for failures the window recovers from on its own:
+ * nothing is shown, but the error is written to muelle.log. */
+export const logError = (context: string) => (error: unknown) => {
+  void invoke<void>("log_frontend_error", {
+    context,
+    message: String(error),
+  }).catch(() => {});
+};
+export const defaultConfig = () => invoke<Config>("default_config");
+export const saveConfig = (patch: Partial<Config>, previewMascot = false) =>
+  invoke<Config>("set_config", { patch, previewMascot });
+export const getAutostart = () => invoke<boolean>("get_autostart");
+/** Current Windows values for display only; never merge these into Config. */
+export interface WindowsPreferences {
+  animations: boolean;
+  displays: {
+    id: string;
+    name: string;
+    width: number;
+    height: number;
+    primary: boolean;
+  }[];
+}
+
+let windowsPreferencesRequest: Promise<WindowsPreferences> | undefined;
+/** Coalesce overlapping focus/StrictMode reads, but reread after returning from Windows Settings. */
+export const loadWindowsPreferences = () =>
+  (windowsPreferencesRequest ??= invoke<WindowsPreferences>(
+    "windows_preferences",
+  ).finally(() => {
+    windowsPreferencesRequest = undefined;
+  }));
+export const openAnimationSettings = () =>
+  invoke<void>("open_animation_settings");
+export const setAutostart = (enabled: boolean) =>
+  invoke<void>("set_autostart", { enabled });
+/** The folder the user picks, or null if they cancel. */
+export const pickFolder = (current: string | null) =>
+  invoke<string | null>("pick_folder", { current });
+/** An app or shortcut for the clock to open, or null if the user cancels. */
+export const pickClockTarget = (
+  current: string | null,
+  apps: string,
+  all: string,
+) => invoke<string | null>("pick_clock_target", { current, apps, all });
+/** The kept copy of the picture chosen; null if the user cancels. */
+export const pickMenuIcon = (current: string | null, images: string) =>
+  invoke<string | null>("pick_menu_icon", { current, images });
+export const DESKTOP_DATE: DesktopDate = {
+  enabled: false,
+  size: 100,
+  color: "auto",
+  customColor: "#ffd27a",
+  opacity: 100,
+  shadow: true,
+  font: "futuristic",
+  fontFile: null,
+  spacing: 24,
+  align: "center",
+  uppercase: true,
+  showDate: true,
+  format: "styled",
+  showTime: true,
+  locked: false,
+};
+export const DESKTOP_DATE_PLACE: DesktopDatePlace = {
+  x: 5000,
+  y: 2400,
+  monitor: null,
+};
+/** `area`: the text's left, top, right and bottom, from 0 to 1 of the display. */
+export const desktopDatePreview = (
+  settings: DesktopDate,
+  aspect: number,
+  area: number[],
+) =>
+  invoke<DesktopDatePreview>("desktop_date_preview", {
+    settings,
+    aspect,
+    area,
+  });
+/** The kept copy of the font chosen; null if the user cancels. */
+export const pickDateFont = (current: string | null, fonts: string) =>
+  invoke<string | null>("pick_date_font", { current, fonts });
+export const dateFonts = (file: string | null) =>
+  invoke<DateFonts>("date_fonts", { file });
+export const menuIconPreview = (path: string) =>
+  invoke<string | null>("menu_icon_preview", { path });
+/** A mascot design pasted by hand, checked and drawn for preview. */
+export const readMascot = (text: string) =>
+  invoke<MadeMascot>("read_mascot", { text });
+/** Picks a local `.txt` / `.json` mascot file; null if cancelled. */
+export const importMascot = () =>
+  invoke<MadeMascot | null>("import_mascot");
+/** Writes a saved mascot to `data/mascots/<name>.txt`; returns its path. */
+export const exportMascot = (design: MascotDesign) =>
+  invoke<string>("export_mascot", { design });
+/** Current settings and portable data as one text bundle to copy elsewhere. */
+export const exportSettings = () => invoke<string>("export_settings");
+/** Version, Windows build, displays and settings without location or user name. */
+export const diagnostics = () => invoke<string>("diagnostics");
+/** Applies a pasted report or config.json; pinned and recent apps stay. */
+export const importSettings = (text: string) =>
+  invoke<Config>("import_settings", { text });
+let wallpaperRequest: Promise<string | null> | undefined;
+/** Share overlapping reads, but let a later focus retry a missing/changed image. */
+export const loadWallpaperPreview = () => {
+  if (!wallpaperRequest) {
+    const request = invoke<string | null>("wallpaper_preview")
+      .catch(() => null)
+      .finally(() => {
+        if (wallpaperRequest === request) wallpaperRequest = undefined;
+      });
+    wallpaperRequest = request;
+  }
+  return wallpaperRequest;
+};
+export interface WallpaperItem {
+  name: string;
+  preview: string | null;
+  current: boolean;
+}
+/** Imported wallpapers from the portable data folder; previews are data URIs. */
+export const listWallpapers = () =>
+  invoke<WallpaperItem[]>("list_wallpapers");
+/** Pick a local picture and copy it into the gallery; cancel returns the list. */
+export const importWallpaper = () =>
+  invoke<WallpaperItem[]>("import_wallpaper");
+export const applyWallpaper = async (name: string) => {
+  await invoke<void>("apply_wallpaper", { name });
+  wallpaperRequest = undefined;
+};
+export const deleteWallpaper = (name: string) =>
+  invoke<WallpaperItem[]>("delete_wallpaper", { name });
+
+export interface WallpaperSlideshow {
+  enabled: boolean;
+  intervalMinutes: number;
+}
+export interface WallpaperProgress {
+  completed: number;
+  total: number;
+}
+export const loadWallpaperSlideshow = () =>
+  invoke<WallpaperSlideshow>("wallpaper_slideshow");
+export const setWallpaperSlideshow = async (
+  enabled: boolean,
+  intervalMinutes: number,
+  onProgress?: (progress: WallpaperProgress) => void,
+) => {
+  const progress = new Channel<WallpaperProgress>();
+  if (onProgress) progress.onmessage = onProgress;
+  const state = await invoke<WallpaperSlideshow>("set_wallpaper_slideshow", {
+    enabled,
+    intervalMinutes,
+    progress,
+  });
+  wallpaperRequest = undefined;
+  return state;
+};
+export interface SearchStatus {
+  running: boolean;
+  /** The shortcut in effect; null if none could be claimed. */
+  hotkey: string | null;
+  /** Whether definitions have a dictionary to come from. */
+  dictionary: boolean;
+  /** Whether Everything is running, for whole-disk file-name search. */
+  everything: boolean;
+  /** The bundled Everything's version, when there is one. */
+  everythingVersion: string | null;
+}
+export const loadSearchStatus = () => invoke<SearchStatus>("search_status");
+/** Releases the search shortcut while a new one is typed, then claims it again. */
+export const suspendSearchHotkey = (suspend: boolean) =>
+  invoke<void>("suspend_search_hotkey", { suspend });
+/** The section Settings was started to show, if any. */
+export const initialSection = () => invoke<string | null>("initial_section");
