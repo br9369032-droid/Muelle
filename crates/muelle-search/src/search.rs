@@ -618,12 +618,12 @@ fn keyword_row(text: &str, keywords: &[SearchKeyword], strings: &Strings) -> Opt
 }
 
 /// `only` narrows an ordinary search to one of the `categories`.
-pub fn search(
+pub fn search<'a>(
     input: &str,
-    entries: Entries<'_, '_>,
+    entries: Entries<'a, '_>,
     history: &History,
     config: &SearchConfig,
-    extras: &Extras,
+    extras: &Extras<'a>,
     only: Option<Kind>,
 ) -> Vec<Row> {
     match Query::parse(input) {
@@ -812,7 +812,7 @@ fn general_results<'a>(
     entries: Entries<'a, '_>,
     history: &History,
     config: &SearchConfig,
-    extras: &Extras,
+    extras: &Extras<'a>,
 ) -> Vec<Row> {
     let query = text.to_lowercase();
     let strings = extras.strings;
