@@ -46,23 +46,6 @@ pub fn remember(saved: &[u64], shown: &[u64]) -> Vec<u64> {
 }
 
 impl Snapshot {
-    /// Blank icons with these ids.
-    #[cfg(test)]
-    pub fn fixture(ids: &[u64]) -> Self {
-        let image = std::sync::Arc::new(muelle_shell::icons::IconImage {
-            width: 1,
-            height: 1,
-            bgra: vec![255; 4],
-        });
-        let icon = |&id: &u64| super::Icon {
-            id,
-            name: String::new(),
-            image: image.clone(),
-            png: std::sync::Arc::from([].as_slice()),
-        };
-        Self(std::sync::Arc::new(ids.iter().map(icon).collect()))
-    }
-
     /// This snapshot in the user's order; itself if that changes nothing.
     pub fn arranged(self, saved: &[u64]) -> Self {
         if saved.is_empty() {

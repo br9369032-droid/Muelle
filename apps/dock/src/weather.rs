@@ -1,6 +1,7 @@
 //! Retained cards: their window and placement. (The module keeps its
 //! historical name.)
 #[cfg(test)]
+#[allow(dead_code)]
 #[path = "weather/card.rs"]
 mod card;
 #[cfg(test)]

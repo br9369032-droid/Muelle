@@ -717,12 +717,14 @@ mod pin_drop_tests {
             ("Start", Role::Start),
             ("Window", Role::Window),
             ("Separator", Role::Separator),
+            ("Search", Role::Search),
         ] {
             assert!(should_pin_over_role(role, true), "pin over {name}");
             assert!(!should_pin_over_role(role, false), "non-pin over {name}");
         }
-        for (name, role) in [("PinnedFolder", Role::PinnedFolder)] {
-            assert!(!should_pin_over_role(role, true), "keep {name} target");
-        }
+        assert!(
+            !should_pin_over_role(Role::PinnedFolder, true),
+            "keep PinnedFolder target"
+        );
     }
 }
