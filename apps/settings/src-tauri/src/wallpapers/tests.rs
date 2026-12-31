@@ -22,7 +22,7 @@ impl Directory {
 /// `LOCALAPPDATA` root already does. The assertions stay exact.
 fn long_temp_dir() -> PathBuf {
     use std::os::windows::ffi::OsStringExt;
-    let temp = env::temp_dir();
+    let temp = std::env::temp_dir();
     let mut expanded = vec![0u16; 32_768];
     let count = unsafe {
         windows::Win32::Storage::FileSystem::GetLongPathNameW(
