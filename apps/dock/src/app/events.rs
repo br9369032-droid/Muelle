@@ -470,6 +470,9 @@ pub fn menu_bar_mirror_event(hwnd: HWND, event: crate::menubar::MirrorEvent) -> 
                 MirrorEvent::Key(key, repeated) => bar.music_key(&gfx, key, repeated)?,
                 MirrorEvent::Char(unit) => bar.music_char(&gfx, unit)?,
                 MirrorEvent::FocusLost => bar.music_focus_lost(&gfx)?,
+                MirrorEvent::Scroll(point, delta) => {
+                    bar.scroll_at(&gfx, point, delta)?;
+                }
             }
             Ok(())
         })?;

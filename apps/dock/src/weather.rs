@@ -11,7 +11,6 @@ pub use placement::{
     Placement, Sizes, card_spans, cards_length, place_card, popup_origin, reserve_cards,
 };
 #[cfg(test)]
-pub use placement::{place, reserve};
 
 /// Only for card-owned trees: no brushes from the Dock/asset cache enter them.
 /// Detach first, then explicitly release surfaces on the shared compositor.
