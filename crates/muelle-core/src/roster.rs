@@ -251,6 +251,15 @@ impl Roster {
     /// group: after its group). Returns the separator, or `None` (and changes
     /// nothing) if `id` is not pinned or a separator already follows it.
     pub fn add_separator_after(&mut self, id: &str) -> Option<String> {
+        // After an unpinned running app too: the apps up to it take their
+        // visible places in the pinned list, so the line lands exactly
+        // where it was asked for instead of at the pinned list's end.
+        if self.separator_place_after(id).is_none()
+            && let Some(index) = self.extra.iter().position(|app| app == id)
+        {
+            let promote: Vec<String> = self.extra.drain(..=index).collect();
+            self.pinned.extend(promote);
+        }
         let at = self.separator_place_after(id)?;
         let separator = (1u32..)
             .map(|number| format!("{SEPARATOR_PREFIX}{number}"))
@@ -263,6 +272,7 @@ impl Roster {
     #[must_use]
     pub fn can_add_separator_after(&self, id: &str) -> bool {
         self.separator_place_after(id).is_some()
+            || self.extra.iter().any(|app| app == id)
     }
 
     /// Adds a separator at the end of the pinned list, before whatever
@@ -270,6 +280,9 @@ impl Roster {
     /// changing nothing, if one already stands there. An empty pinned list
     /// still takes one: the user asked for the line.
     pub fn add_separator_at_end(&mut self) -> Option<String> {
+        // The visible end, past the running apps, not the pinned end.
+        let promote: Vec<String> = self.extra.drain(..).collect();
+        self.pinned.extend(promote);
         if self.pinned.last().is_some_and(|id| is_separator_id(id)) {
             return None;
         }

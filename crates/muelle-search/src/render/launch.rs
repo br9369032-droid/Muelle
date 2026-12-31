@@ -626,6 +626,7 @@ mod tests {
             view: LaunchView::Grid,
             editing: false,
             page: 0,
+            list_scroll: 0.0,
             selected: Some(Slot::Preview(0, 1)),
             popup: None,
             confirming: None,
