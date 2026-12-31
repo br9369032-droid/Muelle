@@ -4,9 +4,7 @@
 mod card;
 #[path = "weather/placement.rs"]
 mod placement;
-pub(crate) use card::glass_tile;
-pub use card::{Card, Face, Key, event};
-pub(crate) use card::{label, moved_to_drag};
+pub use card::{Card, Face, Key};
 pub use placement::Placement;
 /// Only for card-owned trees: no brushes from the Dock/asset cache enter them.
 /// Detach first, then explicitly release surfaces on the shared compositor.

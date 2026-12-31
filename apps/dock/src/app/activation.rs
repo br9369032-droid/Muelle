@@ -1557,7 +1557,7 @@ mod external_launch_tests {
     fn a_store_app_bounces_once_its_window_is_on_screen() {
         let calculator = "shell:AppsFolder\\Calculator!App";
         let is_frame = |hwnd| hwnd == 1;
-        let roster = Roster::new(Vec::new(), Vec::new());
+        let roster = Roster::new(Vec::new());
         // Announced, not shown yet. Window 2 is a helper that never will be.
         let pending = still_opening(&[1, 2], &[], is_frame);
         assert_eq!(pending, vec![1]);

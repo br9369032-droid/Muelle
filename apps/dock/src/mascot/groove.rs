@@ -569,9 +569,7 @@ mod tests {
 
     #[test]
     fn the_yuzu_rests_on_the_capybara_s_head_between_its_ears() -> Result<()> {
-        let body = pet(Character::Capybara)
-            .ok_or_else(|| anyhow::anyhow!("the capybara is a pet"))?
-            .grid(Face::Sleep, false);
+        let body = pet(Character::Capybara).grid(Face::Sleep, false);
         let prop = prop_grid(Character::Capybara, false);
         for (y, row) in prop.iter().enumerate() {
             for (x, &cell) in row.iter().enumerate() {

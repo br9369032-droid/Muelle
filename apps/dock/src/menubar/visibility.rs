@@ -28,8 +28,6 @@ use windows_numerics::{Vector2, Vector3};
 
 use crate::{edge_watch, gfx::Gfx};
 
-use windows::core::Interface;
-
 use muelle_config::ClockFormat;
 
 use super::{
@@ -695,7 +693,7 @@ impl MenuBar {
         }
         let on_screen = self.visible && (!hidden || self.hide_until.is_some());
         if let Some(monitor) = &self.accessories {
-            monitor.set_visible(self.accessories_shared || (on_screen && !hidden));
+            monitor.set_visible(on_screen && !hidden);
         }
         let bar_shown = self.visible && !hidden;
         self.sync_monitor(bar_shown);

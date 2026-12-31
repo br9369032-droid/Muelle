@@ -205,6 +205,10 @@ const STATUS_NETWORK_CHANGED: u32 = WM_APP + 61;
 /// Shows the dock's window anyway if that word never comes.
 const DOCK_MOVED_LIMIT: std::time::Duration = std::time::Duration::from_millis(400);
 const TASKBAR_PREFS_CHANGED: u32 = WM_APP + 10;
+/// Posted by a retained card's window: pointer, click or drag on it
+/// (see `card_signal`). No Dock cards remain to handle it; the message
+/// is simply ignored by the app window.
+const CARD_EVENT: u32 = WM_APP + 111;
 
 /// Magnification range, in icons on either side of the cursor.
 const RANGE_IN_ICONS: f32 = 3.0;
@@ -1152,6 +1156,24 @@ fn place(hwnd: HWND, zone: &RECT, visible: bool) -> Result<()> {
 
 /// Counts the actions run on the app, for [`busy_with`].
 static ACTIONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// A retained card's window told something: post it to the Dock's own
+/// window rather than re-entering the app from a window callback.
+pub(crate) fn card_signal(source: HWND, event: usize) {
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::WindowsAndMessaging::PostMessageW,
+    };
+    // SAFETY: Posts a payload-free notification to our own live window.
+    unsafe {
+        let _ = PostMessageW(
+            Some(HWND(MAIN_WINDOW.load(Ordering::Relaxed) as *mut _)),
+            CARD_EVENT,
+            WPARAM(event),
+            LPARAM(source.0 as isize),
+        );
+    }
+}
 
 pub(super) fn busy_with() -> u32 {
     ACTIONS.load(Ordering::Relaxed) | 1 << 31

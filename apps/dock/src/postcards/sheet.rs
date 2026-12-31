@@ -30,8 +30,8 @@ use windows::Win32::{
             WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
         },
     },
-    core::PCWSTR,
 };
+use windows::core::PCWSTR;
 
 use crate::{
     gfx::Gfx,

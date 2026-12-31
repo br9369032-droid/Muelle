@@ -7,7 +7,6 @@ use windows::{
     Foundation::TimeSpan,
     UI::Composition::{
         CompositionSpriteShape, ContainerVisual, SpriteVisual,
-        VisualCollection,
     },
     Win32::Foundation::RECT,
     core::{Interface, h},
@@ -309,6 +308,22 @@ impl MenuBar {
                 .push((zone_left - slop, left + slop, Action::SystemMonitor));
             left_end = left + px(ITEM_GAP);
         }
+
+        // Concentration time left, where the phrase used to stand.
+        if let Some(focus) = &look.focus {
+            let label = gfx.text_brush_fitted(
+                focus,
+                scale * f32::from(look.widgets.clock_size) / 13.0,
+                13.0,
+                false,
+                ink,
+                px(220.0).min(width * 0.3),
+            )?;
+            let at = left_end + px(ITEM_GAP);
+            place(&layers, &label, at, 0.0)?;
+            left_end = at + label.width;
+        }
+        let _ = left_end;
 
         // Right side, from the edge inward.
         let mut right = width - px(SIDE_MARGIN);

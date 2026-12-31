@@ -72,7 +72,7 @@ use crate::{
     tray,
 };
 
-pub(crate) use clock::{days_from_civil, short_date};
+pub(crate) use clock::short_date;
 use geometry::PanelGeometry;
 use paint::rgba;
 pub use status_menu::StatusMenu;
@@ -308,6 +308,8 @@ struct Look {
     /// as macOS does on the menu bars of the other displays.
     dim_app: bool,
     clock: String,
+    /// Concentration time left, while a session runs.
+    focus: Option<String>,
     /// The input language indicator, when more than one is installed.
     input: Option<String>,
     battery: Option<Battery>,

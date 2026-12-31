@@ -7,12 +7,12 @@ use windows_numerics::Matrix4x4;
 pub(super) struct Geometry {
     pub rect: RECT,
     pub turn: Turn,
-    pub sprite: (f32, f32),
+    pub body: (f32, f32),
     pub sprite_top: f32,
     pub cell: f32,
     /// In the menu bar, the exact size its poses are drawn at (see
     /// `super::shrink`): every character as tall, whatever its grid.
-    pub sprite: Option<(u32, u32)>,
+    pub exact: Option<(u32, u32)>,
 }
 
 impl Geometry {
@@ -22,7 +22,7 @@ impl Geometry {
         // In the menu bar every character stands as tall, about three
         // quarters of the bar, whatever its grid's rows (the sprite and the
         // mochi have 15, the girl 26): a fraction of a cell each.
-        let sprite = match place {
+        let exact = match place {
             Place::Bar { top, bottom, .. } => {
                 let tall = ((bottom - top) as f32 * 0.76).round().max(8.0);
                 let wide = (tall * columns as f32 / rows as f32).round();
@@ -30,8 +30,8 @@ impl Geometry {
             }
             _ => None,
         };
-        let cell = sprite.map_or(cell_px as f32, |(_, tall)| tall as f32 / rows as f32);
-        let sprite = sprite.map_or(
+        let cell = exact.map_or(cell_px as f32, |(_, tall)| tall as f32 / rows as f32);
+        let body = exact.map_or(
             (
                 (columns as u32 * cell_px) as f32,
                 (rows as u32 * cell_px) as f32,
@@ -40,7 +40,7 @@ impl Geometry {
         );
         // Room above the sprite for hops and the emote.
         let headroom = 14.0 * cell;
-        let height = sprite.1 + headroom;
+        let height = body.1 + headroom;
         let (rect, sprite_top) = match place {
             // Feet two pixels above the bar's bottom edge.
             Place::Bar {
@@ -55,10 +55,10 @@ impl Geometry {
                     right,
                     bottom,
                 },
-                ((bottom - top) as f32 - sprite.1 - 2.0).max(0.0),
+                ((bottom - top) as f32 - body.1 - 2.0).max(0.0),
             ),
             Place::Under { x, top } => {
-                let width = sprite.0 + 8.0 * cell;
+                let width = body.0 + 8.0 * cell;
                 let left = x - (width / 2.0) as i32;
                 // Hangs a little below the bar.
                 let top = top + cell as i32;
@@ -127,10 +127,10 @@ impl Geometry {
         Self {
             rect,
             turn,
-            sprite,
+            body,
             sprite_top,
             cell,
-            sprite,
+            exact,
         }
     }
 }

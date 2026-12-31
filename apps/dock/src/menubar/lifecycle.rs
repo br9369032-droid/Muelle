@@ -3,7 +3,6 @@
 
 use anyhow::Result;
 use muelle_shell::{
-    accessories::Snapshot as AccessorySnapshot,
     app_badges::ToastSummary,
     appbar::AppBar,
     status::{self, AudioWatch, Network, NetworkWatch, Privacy, TaskbarButtons},
@@ -11,7 +10,7 @@ use muelle_shell::{
     watch::RegistryWatch,
 };
 use std::{
-    sync::{Arc, atomic::Ordering},
+    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 use windows::{

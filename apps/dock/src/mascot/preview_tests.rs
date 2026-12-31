@@ -2,7 +2,7 @@
 use super::art::cells;
 use super::*;
 
-const CHARACTERS: [(&str, Character); 7] = [
+const CHARACTERS: [(&str, Character); 6] = [
     ("cat", Character::Cat),
     ("fox", Character::Fox),
     ("capybara", Character::Capybara),

@@ -132,7 +132,7 @@ impl App {
         let pins = self.roster.pinned_apps();
         let order: Vec<String> = order
             .iter()
-            .map(|id| pin_of(&pins, id).map_or(id, String::as_str).to_owned())
+            .map(|id| pin_of(&pins, id).cloned().unwrap_or_else(|| id.clone()))
             .collect();
         self.roster.reorder_pinned_apps(&order);
         save_settings(&self.roster, &self.config);

@@ -369,10 +369,10 @@ impl Companion {
         let Geometry {
             rect,
             turn,
-            sprite,
+            body: sprite,
             sprite_top,
             cell,
-            sprite: size,
+            exact: size,
         } = Geometry::new(character, place, scale);
         anyhow::ensure!(
             turn.width >= sprite.0,
@@ -775,9 +775,9 @@ impl Companion {
             }
             Act::Groove => {
                 if self.groove.is_none() {
-                    let Geometry { cell, sprite, .. } =
+                    let Geometry { cell, exact, .. } =
                         Geometry::new(self.character, self.place, self.scale);
-                    let view = Groove::new(gfx, self.character, self.size, sprite, cell)?;
+                    let view = Groove::new(gfx, self.character, self.size, exact, cell)?;
                     self.path.Children()?.InsertAtTop(&view.root)?;
                     self.groove = Some(view);
                 }

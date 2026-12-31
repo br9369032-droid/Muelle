@@ -701,6 +701,7 @@ impl App {
         Ok(match role {
             Role::App => self.click_app_on(id, Some(screen)),
             Role::Start => Some(self.open_start(self.mirror_start_anchor(hwnd))),
+            Role::Search => { crate::search_worker::open(); None }
             Role::Window => window_of(&id).and_then(|w| self.activating(vec![w])),
             Role::PinnedFolder => Some(Outside::Open(id)),
             Role::Separator => None,

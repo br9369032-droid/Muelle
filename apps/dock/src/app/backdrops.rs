@@ -58,9 +58,6 @@ impl App {
         if let Some(stack) = &self.folder_stack {
             stack.refresh_backdrops(&self.gfx)?;
         }
-        if let Some(notice) = &self.dock_moments.notice {
-            notice.refresh_backdrops(&self.gfx)?;
-        }
         Ok(())
     }
 

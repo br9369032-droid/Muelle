@@ -347,7 +347,7 @@ impl MenuBar {
             return Ok(());
         }
         // A second click on the speaker closes its panel, as macOS does.
-        let icon_panel_was_open = self.panel.filter(|panel| panel.hangs_from_icon());
+        let icon_panel_was_open = self.panel;
         self.dismiss_panel(gfx)?;
         let hit = self
             .zones

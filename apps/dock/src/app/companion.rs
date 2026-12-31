@@ -97,7 +97,6 @@ impl App {
             self.suspend_companion();
             return;
         };
-        let _ = motion;
         match self.reuse_companion(place, scale) {
             Ok(true) => return,
             Ok(false) => {}

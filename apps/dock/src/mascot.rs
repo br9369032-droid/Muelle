@@ -80,7 +80,7 @@ pub use art::Face;
 /// The fitness preview's exporter draws with the production sprites.
 #[cfg(test)]
 pub(crate) use art::workout_image;
-use art::{Emote, emote_image, pose_image};
+use art::{Emote, emote_image, pose_image, pose_image_sized};
 pub use placement::Place;
 use placement::Turn;
 pub use script::Act;
@@ -128,7 +128,7 @@ impl Mascot {
         let placement::Geometry {
             rect,
             turn,
-            sprite,
+            body: sprite,
             sprite_top,
             cell,
             ..
@@ -248,7 +248,7 @@ fn choreograph(
     gfx: &Gfx,
     character: Character,
     script: &Script,
-    sprite: (f32, f32),
+    body: (f32, f32),
     sprite_top: f32,
     cell: f32,
 ) -> Result<(ContainerVisual, ContainerVisual, SpriteVisual)> {
@@ -267,7 +267,7 @@ fn choreograph(
     let root = c.CreateContainerVisual()?;
     root.SetRelativeSizeAdjustment(Vector2::new(1.0, 1.0))?;
     let path = c.CreateContainerVisual()?;
-    path.SetSize(Vector2::new(sprite.0, sprite_top + sprite.1))?;
+    path.SetSize(Vector2::new(body.0, sprite_top + body.1))?;
     root.Children()?.InsertAtTop(&path)?;
 
     // The walk: the left edge along the path, linear between its points.
@@ -284,9 +284,9 @@ fn choreograph(
 
     // Hops, trembling, and the pop in and out (scale from the feet).
     let hop = c.CreateContainerVisual()?;
-    hop.SetSize(Vector2::new(sprite.0, sprite.1))?;
+    hop.SetSize(Vector2::new(body.0, body.1))?;
     hop.SetOffset(Vector3::new(0.0, sprite_top, 0.0))?;
-    hop.SetCenterPoint(Vector3::new(sprite.0 / 2.0, sprite.1, 0.0))?;
+    hop.SetCenterPoint(Vector3::new(body.0 / 2.0, body.1, 0.0))?;
     path.Children()?.InsertAtTop(&hop)?;
 
     let lift = c.CreateVector3KeyFrameAnimation()?;
@@ -349,8 +349,8 @@ fn choreograph(
     // Pointer reactions have their own transform, so they cannot replace the
     // act's entry/exit Scale animation or leave the mascot visible at the end.
     let reaction = c.CreateContainerVisual()?;
-    reaction.SetSize(Vector2::new(sprite.0, sprite.1))?;
-    reaction.SetCenterPoint(Vector3::new(sprite.0 / 2.0, sprite.1, 0.0))?;
+    reaction.SetSize(Vector2::new(body.0, body.1))?;
+    reaction.SetCenterPoint(Vector3::new(body.0 / 2.0, body.1, 0.0))?;
     hop.Children()?.InsertAtTop(&reaction)?;
     let poses_layer = reaction.Children()?;
     for pose in &poses {
@@ -380,7 +380,7 @@ fn choreograph(
     if let Some((emote, from, to)) = script.emote {
         let sprite = sprite(gfx, &emote_image(emote, cell_px))?;
         let size = sprite.Size()?;
-        let x = (sprite.0 - size.X) / 2.0
+        let x = (body.0 - size.X) / 2.0
             + if emote == Emote::Sleep {
                 4.0 * cell
             } else {
