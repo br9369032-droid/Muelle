@@ -681,9 +681,9 @@ mod tests {
             unsafe { WaitForSingleObject(child.handle(), 5_000) },
             WAIT_OBJECT_0
         );
-        assert!(!watch(child.0.id(), child.handle(), *request, false)?);
+        assert!(!watch(child.0.id(), child.handle(), *request, false)?.0);
         unsafe { SetEvent(*request)? };
-        assert!(watch(child.0.id(), child.handle(), *request, false)?);
+        assert!(watch(child.0.id(), child.handle(), *request, false)?.0);
         Ok(())
     }
 
@@ -720,7 +720,7 @@ mod tests {
             GetExitCodeProcess(child.handle(), &mut code)?;
         }
         assert_eq!(code, 0xC0000005);
-        assert!(!watch(child.0.id(), child.handle(), *request, false)?);
+        assert!(!watch(child.0.id(), child.handle(), *request, false)?.0);
         Ok(())
     }
 
@@ -819,7 +819,7 @@ mod tests {
     fn a_dock_that_never_stops_taking_memory_is_replaced() -> Result<()> {
         let child = TestChild::spawn("greedy")?;
         let request = unsafe { Owned::new(CreateEventW(None, true, false, None)?) };
-        assert!(watch(child.0.id(), child.handle(), *request, false)?);
+        assert!(watch(child.0.id(), child.handle(), *request, false)?.0);
         assert_eq!(
             unsafe { WaitForSingleObject(child.handle(), 0) },
             WAIT_OBJECT_0
