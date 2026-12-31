@@ -26,10 +26,6 @@ mod tiles;
 
 use text::{set_text_direction, text_font};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-
 use anyhow::{Context, Result};
 use muelle_core::frame::DockEdge;
 use muelle_shell::{icons::IconImage, system::icon_font};
