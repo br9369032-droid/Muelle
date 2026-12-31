@@ -141,7 +141,7 @@ export function SearchSection({
       window.clearTimeout(timer);
       window.removeEventListener("focus", read);
     };
-  }, [search.enabled, search.hotkey]);
+  }, [search.enabled, search.hotkey, search.everything]);
 
   // WebView2 intercepts OS/browser accelerators such as Alt+Space before DOM
   // keydown; the native controller forwards them here while recording.
@@ -244,6 +244,7 @@ export function SearchSection({
       | "showAddresses"
       | "showWebSearch"
       | "learn"
+      | "everything"
       | "hiddenFiles"
       | "keywordsEnabled",
     label: string,
@@ -559,6 +560,27 @@ export function SearchSection({
             </Row>
           </Card>
           <Card title={t.searchGroupFiles}>
+            <Row
+              label={t.searchEverything}
+              hint={
+                status
+                  ? status.everything
+                    ? t.searchEverythingConnected
+                    : t.searchEverythingNotRunning
+                  : t.searchEverythingHint
+              }
+            >
+              <Toggle
+                label={t.searchEverything}
+                checked={search.everything !== false}
+                onChange={(everything) => onChange({ everything })}
+              />
+            </Row>
+            {search.everything !== false ? (
+              <p className="card-note row-hint">
+                {t.searchEverythingFoldersNote}
+              </p>
+            ) : null}
             {standard.map(([key, label]) => (
               <Row icon={<KindIcon kind={key} />} label={label} key={key}>
                 <Toggle

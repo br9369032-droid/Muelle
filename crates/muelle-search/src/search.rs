@@ -527,6 +527,9 @@ pub struct Extras<'a> {
     pub definition: Option<&'a Definition>,
     pub has_dictionary: bool,
     pub contents: &'a Contents,
+    /// Whole-disk file-name matches from a running Everything, gathered
+    /// separately like `contents`. Empty when Everything is not running.
+    pub everything: &'a [Entry],
     pub max_rows: usize,
     pub strings: &'static Strings,
 }
@@ -655,6 +658,47 @@ fn entry_allowed(entry: &Entry, config: &SearchConfig) -> bool {
     }
 }
 
+/// The most Everything matches considered for one query.
+const EVERYTHING_LIMIT: usize = 50;
+
+/// Everything's matches that may be shown, ranked, de-duplicated among
+/// themselves by path (case-insensitively) and capped. `only` narrows to
+/// one kind, for the category view. De-duplication against the local index
+/// happens where the two meet, against the rows actually kept.
+fn everything_ranked<'a>(
+    prepared: &PreparedQuery<'_>,
+    extras: &Extras<'a>,
+    history: &History,
+    config: &SearchConfig,
+    only: Option<Kind>,
+) -> Vec<(i32, &'a Entry)> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut ranked = Vec::new();
+    for entry in extras.everything.iter().take(EVERYTHING_LIMIT) {
+        if only.is_some_and(|kind| entry.kind != kind) || !entry_allowed(entry, config) {
+            continue;
+        }
+        let key = entry.target.to_lowercase();
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        // Everything matched the name its own way (wildcards, its operators),
+        // which the local scorer may not recognise; such a match still
+        // belongs in the list, a little below a plain name match. The small
+        // penalty also lets the local copy win a tie.
+        let score = match_score(prepared, entry).unwrap_or(350);
+        ranked.push((rank(prepared, entry, history, score) - 5, entry));
+    }
+    ranked
+}
+
+/// Whether `entry` is already among `kept`, by path, case-insensitively.
+fn already_kept<'a>(kept: impl Iterator<Item = &'a Entry>, entry: &Entry) -> bool {
+    kept.into_iter()
+        .any(|other| other.target.eq_ignore_ascii_case(&entry.target))
+}
+
 fn category_results(
     text: &str,
     kind: Kind,
@@ -676,6 +720,13 @@ fn category_results(
             top.push(rank(&prepared, entry, history, score), entry);
         }
     });
+    if matches!(kind, Kind::File | Kind::Folder) {
+        for (score, entry) in everything_ranked(&prepared, extras, history, config, Some(kind)) {
+            if !already_kept(top.items.iter().map(|&(_, e)| e), entry) {
+                top.push(score, entry);
+            }
+        }
+    }
     let mut rows: Vec<Row> = top
         .items
         .into_iter()
@@ -801,6 +852,21 @@ fn general_results<'a>(
             other_top.push(score, entry);
         }
     });
+
+    // Everything's whole-disk matches join the file and folder sections,
+    // unless the local index already has that path among the kept rows.
+    for (score, entry) in everything_ranked(&prepared, extras, history, config, None) {
+        let kept = buckets
+            .iter()
+            .flat_map(|bucket| bucket.items.iter().map(|&(_, e)| e))
+            .chain(other_top.items.iter().map(|&(_, e)| e));
+        if already_kept(kept, entry) {
+            continue;
+        }
+        if let Some(index) = SECTIONS.iter().position(|&(kind, _)| kind == entry.kind) {
+            buckets[index].push(score, entry);
+        }
+    }
 
     let definition = extras
         .definition
@@ -973,6 +1039,7 @@ mod tests {
             definition,
             has_dictionary: true,
             contents,
+            everything: &[],
             max_rows: ROWS,
             strings: &crate::strings::ENGLISH,
         };
@@ -1245,6 +1312,7 @@ mod tests {
                 definition: None,
                 has_dictionary: true,
                 contents: &found,
+                everything: &[],
                 max_rows: ROWS,
                 strings: &crate::strings::ENGLISH,
             };
@@ -1335,6 +1403,7 @@ mod tests {
             definition: None,
             has_dictionary: true,
             contents: &Contents::Pending,
+            everything: &[],
             max_rows: ROWS,
             strings: &crate::strings::ENGLISH,
         };
@@ -1365,5 +1434,97 @@ mod tests {
                 assert_eq!(names(narrowed), names(whole), "{text:?} in {only:?}");
             }
         }
+    }
+
+    #[test]
+    fn everything_matches_merge_without_duplicating_the_local_index() {
+        let local = [file("C:\\docs\\report.txt")];
+        let everything = [
+            // Already in the local index, in another case: shown once.
+            file("c:\\DOCS\\report.txt"),
+            file("D:\\elsewhere\\report-final.pdf"),
+            Entry::new(Kind::Folder, "Reports", "E:\\Reports"),
+            // A duplicate within Everything's own answers.
+            file("d:\\elsewhere\\REPORT-final.pdf"),
+        ];
+        let history = History::default();
+        let extras = Extras {
+            definition: None,
+            has_dictionary: true,
+            contents: &Contents::Pending,
+            everything: &everything,
+            max_rows: ROWS,
+            strings: &crate::strings::ENGLISH,
+        };
+        let (apps, files) = split(&local);
+        let entries = Entries {
+            apps: &apps,
+            files: &files,
+            narrowing: &mut Narrowing::default(),
+        };
+        let rows = super::search("report", entries, &history, &settings(), &extras, None);
+        let targets: Vec<&str> = rows.iter().map(|r| r.entry.target.as_str()).collect();
+        assert_eq!(
+            targets
+                .iter()
+                .filter(|t| t.eq_ignore_ascii_case("C:\\docs\\report.txt"))
+                .count(),
+            1
+        );
+        assert!(targets.contains(&"D:\\elsewhere\\report-final.pdf"));
+        assert!(targets.contains(&"E:\\Reports"));
+        // The second line of an Everything row is its folder, as for local
+        // files, so the path is visible before opening it.
+        let row = rows
+            .iter()
+            .find(|r| r.entry.target == "D:\\elsewhere\\report-final.pdf")
+            .unwrap();
+        assert_eq!(row.entry.detail(&crate::strings::ENGLISH), "D:\\elsewhere");
+
+        // Turned-off kinds stay off, and the category view merges too.
+        let mut config = settings();
+        config.show_folders = false;
+        let (apps, files) = split(&local);
+        let entries = Entries {
+            apps: &apps,
+            files: &files,
+            narrowing: &mut Narrowing::default(),
+        };
+        let rows = super::search(
+            "report",
+            entries,
+            &history,
+            &config,
+            &extras,
+            Some(Kind::File),
+        );
+        let targets: Vec<&str> = rows.iter().map(|r| r.entry.target.as_str()).collect();
+        assert!(targets.contains(&"D:\\elsewhere\\report-final.pdf"));
+        assert!(!targets.contains(&"E:\\Reports"));
+    }
+
+    #[test]
+    fn everything_matches_are_capped() {
+        let everything: Vec<Entry> = (0..80)
+            .map(|i| file(&format!("D:\\disk\\report-{i:02}.txt")))
+            .collect();
+        let history = History::default();
+        let prepared = PreparedQuery::new("report", &history);
+        let extras = Extras {
+            definition: None,
+            has_dictionary: true,
+            contents: &Contents::Pending,
+            everything: &everything,
+            max_rows: ROWS,
+            strings: &crate::strings::ENGLISH,
+        };
+        let ranked = everything_ranked(
+            &prepared,
+            &extras,
+            &history,
+            &settings(),
+            None,
+        );
+        assert_eq!(ranked.len(), EVERYTHING_LIMIT);
     }
 }

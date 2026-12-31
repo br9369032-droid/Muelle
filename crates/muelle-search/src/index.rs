@@ -343,6 +343,7 @@ mod tests {
             definition: None,
             has_dictionary: false,
             contents: &Default::default(),
+            everything: &[],
             max_rows: crate::search::MAX_ROWS,
             strings: &crate::strings::ENGLISH,
         };

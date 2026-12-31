@@ -53,6 +53,7 @@ use windows::core::{BOOL, Error, Result, w};
 use crate::categories::{self, Categories};
 use crate::contents;
 use crate::dictionary::{self, Definition, Dictionary};
+use crate::everything;
 use crate::history::History;
 use crate::icons::{self, Loaded};
 use crate::ime;
@@ -80,6 +81,8 @@ const WM_APP_CONTENTS: u32 = WM_APP + 5;
 const WM_APP_DICTIONARY: u32 = WM_APP + 6;
 /// What Start shows has been read for the launcher.
 const WM_APP_START: u32 = WM_APP + 7;
+/// Everything answered a whole-disk file-name query.
+const WM_APP_EVERYTHING: u32 = WM_APP + 8;
 const DICTIONARY_CACHE_LIMIT: usize = 128;
 
 /// The tallest a full definition gets before it scrolls.
@@ -262,6 +265,14 @@ struct App {
     content_id: u64,
     contents: Contents,
 
+    everything_requests: Sender<everything::Request>,
+    everything_responses: Receiver<everything::Response>,
+    /// The text `everything_files` belongs to.
+    everything_query: Option<String>,
+    everything_id: u64,
+    /// Whole-disk matches from Everything; empty when it is not running.
+    everything_files: Vec<Entry>,
+
     /// True after text edits until the coalesced search runs before painting or acting.
     search_dirty: bool,
     /// Last pixel size passed to `SetWindowPos`, avoiding redundant window resizes.
@@ -390,6 +401,8 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
     let (indexer, index_updates) = spawn_indexer(window);
     let (icon_requests, icon_results) = icons::spawn(window, WM_APP_ICON);
     let (content_requests, content_responses) = contents::spawn(window, WM_APP_CONTENTS);
+    let (everything_requests, everything_responses) =
+        everything::spawn(window, WM_APP_EVERYTHING);
     let (start_requests, start_views) = launch::spawn_start_reader(window, WM_APP_START);
     let strings = strings::for_language(config.language);
     let appearance = config.appearance;
@@ -454,6 +467,11 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         content_query: None,
         content_id: 0,
         contents: Contents::Pending,
+        everything_requests,
+        everything_responses,
+        everything_query: None,
+        everything_id: 0,
+        everything_files: Vec::new(),
         search_dirty: false,
         window_size: (1, 1),
         max_rows: MAX_ROWS,
@@ -690,6 +708,9 @@ impl App {
     /// Makes the next search look everything up and lay it out afresh.
     fn forget_lookups(&mut self) {
         self.content_query = None;
+        self.everything_query = None;
+        self.everything_files.clear();
+        self.everything_id += 1;
         self.defined_word = None;
         self.definition = None;
         self.dictionary_id += 1;
@@ -825,6 +846,17 @@ impl App {
         let wanted = define || self.config.show_definitions;
         self.look_up(query.word().filter(|_| wanted), define);
         self.search_contents(query.content_search(self.config.show_contents));
+        let everything = match &query {
+            Query::General(text)
+                if self.config.everything
+                    && (self.config.show_files || self.config.show_folders)
+                    && everything::should_query(text) =>
+            {
+                Some((*text).to_owned())
+            }
+            _ => None,
+        };
+        self.search_everything(everything);
         self.compose();
         self.selected = 0;
     }
@@ -898,12 +930,54 @@ impl App {
         self.content_query = wanted;
     }
 
+    /// Asks Everything for whole-disk file-name matches, if the settings
+    /// and the query call for it. The answer arrives on
+    /// `WM_APP_EVERYTHING`; until then, and whenever Everything is not
+    /// running, the local index answers alone.
+    fn search_everything(&mut self, wanted: Option<String>) {
+        if wanted == self.everything_query {
+            return;
+        }
+        // The previous query's matches do not belong to this one.
+        self.everything_files.clear();
+        self.everything_id += 1;
+        if let Some(text) = &wanted {
+            let request = everything::Request {
+                id: self.everything_id,
+                text: text.clone(),
+            };
+            // A dead worker is the same as Everything not running: nothing.
+            let _ = self.everything_requests.send(request);
+        }
+        self.everything_query = wanted;
+    }
+
+    fn receive_everything(&mut self) -> Action {
+        let mut changed = false;
+        while let Ok(response) = self.everything_responses.try_recv() {
+            // Answers to earlier searches are out of date.
+            if response.id == self.everything_id {
+                self.everything_files = response.files;
+                changed = true;
+            }
+        }
+        if !changed {
+            return Action::None;
+        }
+        if self.search_dirty {
+            return Action::Redraw;
+        }
+        self.update_results();
+        Action::Refresh
+    }
+
     /// Builds the result list from everything gathered so far.
     fn compose(&mut self) {
         let extras = Extras {
             definition: self.definition.as_ref(),
             has_dictionary: self.dictionary_worker.is_some(),
             contents: &self.contents,
+            everything: &self.everything_files,
             max_rows: self.max_rows,
             strings: self.strings,
         };
@@ -1831,6 +1905,7 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
         WM_APP_START => with_app(App::receive_start)?,
         WM_APP_ICON => with_app(App::receive_icons)?,
         WM_APP_CONTENTS => with_app(App::receive_contents)?,
+        WM_APP_EVERYTHING => with_app(App::receive_everything)?,
         WM_APP_DICTIONARY => with_app(App::receive_dictionary)?,
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
             // The high word holds the turn, 120 per notch.

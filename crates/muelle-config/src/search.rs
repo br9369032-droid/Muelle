@@ -310,6 +310,10 @@ pub struct SearchConfig {
     /// Whether things opened often rank higher.
     pub learn: bool,
 
+    /// Search the whole disk by file name through a running Everything
+    /// (voidtools) as well as the local index. When Everything is not
+    /// running the local index answers alone, so this is on by default.
+    pub everything: bool,
     pub standard_folders: StandardFolders,
     /// Folders indexed in addition to the standard user folders.
     pub folders: Vec<String>,
@@ -355,6 +359,7 @@ impl Default for SearchConfig {
             show_web_search: true,
             content_results: 3,
             learn: true,
+            everything: true,
             standard_folders: StandardFolders::default(),
             folders: Vec::new(),
             excluded_folders: Vec::new(),

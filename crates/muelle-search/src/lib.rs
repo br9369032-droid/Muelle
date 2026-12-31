@@ -13,6 +13,7 @@ mod categories;
 mod contents;
 mod dates;
 mod dictionary;
+mod everything;
 mod history;
 mod hotkey;
 mod icons;
