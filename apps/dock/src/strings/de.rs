@@ -48,6 +48,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "Ausblenden &deaktivieren",
     quit_dock: "&Muelle beenden",
     start: "Start",
+    search: "Search",
     remove: "Entfernen",
     close_window: "&Schließen",
     ungroup: "Gruppe &auflösen",

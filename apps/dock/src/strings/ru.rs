@@ -61,6 +61,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "&Выключить автоскрытие",
     quit_dock: "Выйти из &Muelle",
     start: "Пуск",
+    search: "Search",
     remove: "Удалить",
     close_window: "&Закрыть",
     ungroup: "&Разгруппировать",

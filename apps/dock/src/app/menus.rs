@@ -728,6 +728,9 @@ impl App {
                     has_windows_terminal(),
                 );
             }
+            Role::Search => {
+                items.push(MenuItem::action(CMD_OPEN, t.open));
+            }
             Role::Window => {
                 items.push(MenuItem::action(CMD_OPEN, t.open));
                 items.push(MenuItem::Separator);
@@ -896,6 +899,10 @@ impl App {
                 None
             }
             CMD_OPEN if role == Role::Start => Some(self.open_start(self.start_anchor())),
+            CMD_OPEN if role == Role::Search => {
+                crate::search_worker::open();
+                None
+            }
             CMD_OPEN if role == Role::Window => {
                 window_of(&id).and_then(|hwnd| self.activating(vec![hwnd]))
             }

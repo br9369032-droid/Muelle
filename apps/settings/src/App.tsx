@@ -550,15 +550,15 @@ export function App() {
           shortcutsFolder: _folder,
           ...defaults
         }) =>
-          // The folders the user added are theirs, too.
+          // Where the user dragged the search window is theirs, too.
           update(
             config?.search
               ? {
                   ...defaults,
                   search: {
                     ...defaults.search,
-                    folders: config.search.folders,
-                    excludedFolders: config.search.excludedFolders,
+                    windowX: config.search.windowX,
+                    windowY: config.search.windowY,
                   },
                 }
               : defaults,

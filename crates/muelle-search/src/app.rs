@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use muelle_config::{
     Appearance, Config, Glass, Hotkey, SearchConfig, SearchMonitor, SearchStyle, SearchTheme,
@@ -32,15 +32,17 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::Ime::ISC_SHOWUICOMPOSITIONWINDOW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LBUTTON, VK_NEXT, VK_OEM_COMMA,
-    VK_PRIOR, VK_RETURN, VK_SHIFT, VK_TAB, VK_UP,
+    ReleaseCapture, SetCapture, SetFocus, VIRTUAL_KEY, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_LBUTTON,
+    VK_NEXT, VK_OEM_COMMA, VK_PRIOR, VK_RETURN, VK_SHIFT, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, GetCaretBlinkTime, GetCursorPos, GetForegroundWindow, GetMessageW,
+    CS_DROPSHADOW, DispatchMessageW, GetCaretBlinkTime, GetCursorPos, GetForegroundWindow,
+    GetMessageW, GetWindowRect,
     HWND_TOPMOST, IDC_ARROW, IsWindowVisible, KillTimer, LoadCursorW, MSG, PostMessageW,
     PostQuitMessage, RegisterClassW, SC_CLOSE, SC_KEYMENU, SPI_GETCLIENTAREAANIMATION, SW_HIDE,
-    SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SetForegroundWindow, SetPropW, SetTimer, SetWindowPos, ShowWindow, SystemParametersInfoW,
     TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_APP, WM_CHAR, WM_CLOSE, WM_DESTROY,
     WM_DPICHANGED, WM_ERASEBKGND, WM_HOTKEY, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION,
@@ -54,7 +56,7 @@ use crate::categories::{self, Categories};
 use crate::contents;
 use crate::dictionary::{self, Definition, Dictionary};
 use crate::everything;
-use crate::history::History;
+use crate::usage::Usage;
 use crate::icons::{self, Loaded};
 use crate::ime;
 use crate::index;
@@ -119,13 +121,12 @@ enum IndexUpdate {
     Apps(Vec<Entry>),
     /// Which category Start has each app in, where Windows says so.
     Categories(Option<Categories>),
-    /// Always the last message of a rebuild, with the request's number.
-    Files(u64, Vec<Entry>),
 }
 
-/// Builds the index on its own thread each time it is asked to.
-fn spawn_indexer(window: HWND) -> (Sender<(u64, index::Options)>, Receiver<IndexUpdate>) {
-    let (requests, incoming) = channel::<(u64, index::Options)>();
+/// Reads the Start menu's apps on its own thread each time it is asked to.
+/// Files and folders are Everything's alone; there is no local file index.
+fn spawn_indexer(window: HWND) -> (Sender<()>, Receiver<IndexUpdate>) {
+    let (requests, incoming) = channel::<()>();
     let (outgoing, updates) = channel();
     let window = window.0 as isize;
     std::thread::spawn(move || {
@@ -140,19 +141,15 @@ fn spawn_indexer(window: HWND) -> (Sender<(u64, index::Options)>, Receiver<Index
             }
             sent
         };
-        while let Ok(mut request) = incoming.recv() {
-            // Only the newest settings matter.
-            while let Ok(newer) = incoming.try_recv() {
-                request = newer;
-            }
+        while incoming.recv().is_ok() {
+            // Only the newest request matters.
+            while incoming.try_recv().is_ok() {}
             // On failure, keep whatever list of apps we already have.
             if let Ok(apps) = index::apps() {
                 publish(IndexUpdate::Apps(apps.clone()));
-                publish(IndexUpdate::Categories(categories::read(&apps)));
-            }
-            let files = index::files(&request.1);
-            if !publish(IndexUpdate::Files(request.0, files)) {
-                break;
+                if !publish(IndexUpdate::Categories(categories::read(&apps))) {
+                    break;
+                }
             }
         }
     });
@@ -193,7 +190,7 @@ struct App {
     config_path: PathBuf,
     /// When the settings file was last changed, as of reading it.
     config_stamp: Option<SystemTime>,
-    history: History,
+    usage: Usage,
     renderer: Renderer,
     field: TextField,
     rows: Vec<Row>,
@@ -230,16 +227,18 @@ struct App {
     dock: u32,
 
     apps: Vec<Entry>,
-    files: Vec<Entry>,
-    /// The files that matched the last queries typed, searched first.
+    /// Kept for the search composition; files come from Everything, so the
+    /// narrowing cache simply never holds a local file list.
     narrowing: Narrowing,
-    indexer: Sender<(u64, index::Options)>,
+    indexer: Sender<()>,
     index_updates: Receiver<IndexUpdate>,
-    index_options: index::Options,
-    /// Numbers the latest request to rebuild.
-    index_id: u64,
-    indexing: bool,
-    indexed_at: Instant,
+    /// The bundled Everything, when Muelle started it (or would).
+    bundled: Option<everything::Bundled>,
+    /// Whether Everything answered the last query at all.
+    everything_running: bool,
+    /// Dragging the search window: where in it the button went down (screen
+    /// coordinates of the grab offset), and whether it has moved yet.
+    drag: Option<(i32, i32, bool)>,
 
     icon_requests: Sender<String>,
     icon_results: Receiver<Loaded>,
@@ -336,6 +335,9 @@ pub fn run(dock_id: u32) -> Result<()> {
 
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let class = WNDCLASSW {
+            // The system's own drop shadow, so the box stands out on a
+            // white page; the launcher covers the screen either way.
+            style: CS_DROPSHADOW,
             lpfnWndProc: Some(window_procedure),
             hInstance: instance,
             hCursor: LoadCursorW(None, IDC_ARROW)?,
@@ -396,7 +398,7 @@ fn load(path: &Path) -> Option<Config> {
     }
 }
 
-/// Creates the state, claims the shortcut and starts indexing.
+/// Creates the state, claims the shortcut and reads the apps.
 fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Result<()> {
     let (indexer, index_updates) = spawn_indexer(window);
     let (icon_requests, icon_results) = icons::spawn(window, WM_APP_ICON);
@@ -410,11 +412,13 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
     let dock_pins = dock_pins(&config);
     let config = config.search;
     let look = look(&config, appearance, tiles);
-    let history_path = config_path.with_file_name("search-history.tsv");
+    // Search history is gone: delete the old file (it held typed queries)
+    // and keep only how often things are opened, for ranking.
+    let _ = std::fs::remove_file(config_path.with_file_name("search-history.tsv"));
+    let usage_path = config_path.with_file_name("search-usage.tsv");
     let host_backdrop = init_window_style(window);
     let mut app = App {
         window,
-        index_options: index::Options::new(&config),
         config_stamp: modified(&config_path),
         config,
         appearance,
@@ -422,7 +426,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         strings,
         hidden: Hidden::load(config_path.with_file_name("launchpad-hidden.txt")),
         config_path,
-        history: History::load(history_path.clone()),
+        usage: Usage::load(usage_path.clone()),
         renderer: Renderer::new()?,
         field: TextField::default(),
         rows: Vec::new(),
@@ -436,7 +440,7 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
         apps_changed: false,
         wheel: 0,
         turned: None,
-        pins: Pins::load(history_path.with_file_name("launchpad-pins.txt")),
+        pins: Pins::load(usage_path.with_file_name("launchpad-pins.txt")),
         start: launch::StartView::default(),
         categories: None,
         start_requests,
@@ -447,13 +451,12 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
             .into_iter()
             .chain(index::settings(strings))
             .collect(),
-        files: Vec::new(),
         narrowing: Narrowing::default(),
         indexer,
         index_updates,
-        index_id: 0,
-        indexing: false,
-        indexed_at: Instant::now(),
+        bundled: None,
+        everything_running: everything::is_running(),
+        drag: None,
         icon_requests,
         icon_results,
         icons_requested: HashSet::new(),
@@ -496,7 +499,8 @@ fn install(window: HWND, config: Config, config_path: PathBuf, dock: u32) -> Res
     if app.config.launchpad() {
         app.read_start();
     }
-    app.rebuild_index(true);
+    app.refresh_apps();
+    app.sync_everything();
     app.look.glass = effective_glass(
         app.look.glass,
         app.host_backdrop,
@@ -699,11 +703,7 @@ impl App {
             self.apps.retain(|entry| entry.kind != Kind::Setting);
             self.apps.extend(index::settings(strings));
         }
-        let options = index::Options::new(&self.config);
-        if options != self.index_options {
-            self.index_options = options;
-            self.rebuild_index(true);
-        }
+        self.sync_everything();
         self.look = look(&self.config, self.appearance, self.tiles);
         self.forget_lookups();
     }
@@ -724,12 +724,16 @@ impl App {
         }
     }
 
-    fn rebuild_index(&mut self, even_if_busy: bool) {
-        if even_if_busy || !self.indexing {
-            self.index_id += 1;
-            let request = (self.index_id, self.index_options.clone());
-            self.indexing = self.indexer.send(request).is_ok();
-        }
+    fn refresh_apps(&mut self) {
+        let _ = self.indexer.send(());
+    }
+
+    /// Starts or stops the bundled Everything to match the settings. An
+    /// Everything the user already runs is left exactly as it is.
+    fn sync_everything(&mut self) {
+        let wanted = self.config.everything && self.config.everything_autostart;
+        self.bundled = everything::Bundled::sync(wanted, self.bundled.take());
+        self.everything_running = everything::is_running();
     }
 
     fn receive_index(&mut self) -> Action {
@@ -741,14 +745,6 @@ impl App {
                     self.apps = apps;
                 }
                 IndexUpdate::Categories(categories) => self.categories = categories,
-                IndexUpdate::Files(id, files) if id == self.index_id => {
-                    self.files = files;
-                    self.narrowing.clear();
-                    self.indexing = false;
-                    self.indexed_at = Instant::now();
-                }
-                // Built with settings that have since changed.
-                IndexUpdate::Files(..) => {}
             }
         }
         self.preload_icons();
@@ -845,16 +841,13 @@ impl App {
         if !matches!(query, Query::General(_)) {
             self.only = None;
         }
-        // Asking for a definition works even when previews are turned off.
+        // Every kind is always searched; there are no category switches.
         let define = matches!(query, Query::Define(_));
-        let wanted = define || self.config.show_definitions;
-        self.look_up(query.word().filter(|_| wanted), define);
-        self.search_contents(query.content_search(self.config.show_contents));
+        self.look_up(query.word(), define);
+        self.search_contents(query.content_search());
         let everything = match &query {
             Query::General(text)
-                if self.config.everything
-                    && (self.config.show_files || self.config.show_folders)
-                    && everything::should_query(text) =>
+                if self.config.everything && everything::should_query(text) =>
             {
                 Some((*text).to_owned())
             }
@@ -925,7 +918,6 @@ impl App {
                 id: self.content_id,
                 terms: terms.clone(),
                 limit: *limit,
-                options: self.index_options.clone(),
             };
             if self.content_requests.send(request).is_err() {
                 self.contents = Contents::Unavailable;
@@ -937,7 +929,7 @@ impl App {
     /// Asks Everything for whole-disk file-name matches, if the settings
     /// and the query call for it. The answer arrives on
     /// `WM_APP_EVERYTHING`; until then, and whenever Everything is not
-    /// running, the local index answers alone.
+    /// running, there are simply no file results and the window says so.
     fn search_everything(&mut self, wanted: Option<String>) {
         if wanted == self.everything_query {
             return;
@@ -961,6 +953,7 @@ impl App {
         while let Ok(response) = self.everything_responses.try_recv() {
             // Answers to earlier searches are out of date.
             if response.id == self.everything_id {
+                self.everything_running = response.running;
                 self.everything_files = response.files;
                 changed = true;
             }
@@ -985,21 +978,15 @@ impl App {
             max_rows: self.max_rows,
             strings: self.strings,
         };
-        let unused = History::default();
-        let history = if self.config.learn {
-            &self.history
-        } else {
-            &unused
-        };
         let entries = Entries {
             apps: &self.apps,
-            files: &self.files,
+            files: &[],
             narrowing: &mut self.narrowing,
         };
         self.rows = search::search(
             &self.field.text(),
             entries,
-            history,
+            &self.usage,
             &self.config,
             &extras,
             self.only,
@@ -1058,10 +1045,11 @@ impl App {
 
     /// Chooses where to appear, on the screen picked in the settings.
     fn prepare_show(&mut self, launcher: bool) -> RECT {
-        let age = Duration::from_secs(u64::from(self.config.refresh_minutes) * 60);
-        if std::mem::take(&mut self.apps_changed) || self.indexed_at.elapsed() > age {
-            self.rebuild_index(false);
+        if std::mem::take(&mut self.apps_changed) {
+            self.refresh_apps();
         }
+        // The bundled copy may have been closed since last time.
+        self.sync_everything();
         // Windows may have switched between light and dark, or changed its
         // accent colour; the dictionary may have been added since starting.
         self.look = look(&self.config, self.appearance, self.tiles);
@@ -1088,7 +1076,13 @@ impl App {
         let (mut dpi_x, mut dpi_y) = (96, 96);
         unsafe {
             let _ = GetCursorPos(&mut cursor);
-            let monitor = match self.config.monitor {
+            let remembered = match (self.config.window_x, self.config.window_y) {
+                (Some(x), Some(y)) if !launcher => Some(POINT { x, y }),
+                _ => None,
+            };
+            let monitor = match remembered {
+                Some(point) => MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST),
+                None => match self.config.monitor {
                 SearchMonitor::Mouse => MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST),
                 SearchMonitor::Active => {
                     MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTONEAREST)
@@ -1096,6 +1090,7 @@ impl App {
                 SearchMonitor::Primary => {
                     MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
                 }
+                },
             };
             let _ = GetMonitorInfoW(monitor, &mut info);
             let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
@@ -1120,7 +1115,14 @@ impl App {
         }
         let screen_width = (work.right - work.left) as f32 / self.scale;
         self.look.width = self.look.width.min(screen_width - 16.0);
-        let top = work.top + (work.bottom - work.top) * self.config.position as i32 / 100;
+        let remembered_top = match (self.config.window_x, self.config.window_y) {
+            (Some(_), Some(y)) if !launcher => {
+                Some(y.clamp(work.top, (work.bottom - 80).max(work.top)))
+            }
+            _ => None,
+        };
+        let top = remembered_top
+            .unwrap_or_else(|| work.top + (work.bottom - work.top) * self.config.position as i32 / 100);
         // Show no more than fits between here and the bottom of the screen.
         let room = (work.bottom - top) as f32 / self.scale - 12.0;
         let height = |rows, headers| render::fixed_height(rows, headers, &self.look);
@@ -1138,7 +1140,10 @@ impl App {
         }
 
         let (width, height) = self.pixel_size();
-        let left = work.left + (work.right - work.left - width) / 2;
+        let left = match self.config.window_x {
+            Some(x) => x.clamp(work.left, (work.right - width).max(work.left)),
+            None => work.left + (work.right - work.left - width) / 2,
+        };
         RECT {
             left,
             top,
@@ -1212,7 +1217,10 @@ impl App {
             rows: &self.rows,
             selected: self.selected,
             caret_visible: self.caret_visible,
-            indexing: self.indexing,
+            everything_off: self.config.everything
+                && !self.everything_running
+                && !self.field.is_empty()
+                && self.launch.is_none(),
             look: self.look,
             launch: self.launch.as_ref(),
         };
@@ -1254,9 +1262,7 @@ impl App {
             }
             _ => {}
         }
-        if self.config.learn {
-            self.record(&self.field.text(), &entry.target);
-        }
+        self.record(&entry.target);
         self.field.clear();
         if reveal {
             Action::Reveal(entry.target)
@@ -1270,13 +1276,31 @@ impl App {
         }
     }
 
-    /// Remembers that `target` was opened after typing `query`.
-    fn record(&mut self, query: &str, target: &str) {
+    /// Remembers that `target` was opened, for ranking. What was typed to
+    /// find it is not kept.
+    fn record(&mut self, target: &str) {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        self.history.record(query, target, now);
-        self.history.save();
+        self.usage.record(target, now);
+        self.usage.save();
+    }
+
+    /// Saves where the window was dragged to, so every way of opening it
+    /// (shortcut, menu bar, Dock) brings it back to the same place.
+    fn remember_position(&mut self, x: i32, y: i32) {
+        self.config.window_x = Some(x);
+        self.config.window_y = Some(y);
+        let path = self.config_path.clone();
+        let saved = muelle_config::update(&path, |saved| {
+            let mut config = saved.unwrap_or_default();
+            config.search.window_x = Some(x);
+            config.search.window_y = Some(y);
+            Ok(config)
+        });
+        if saved.is_ok() {
+            self.config_stamp = modified(&path);
+        }
     }
 
     fn move_selection(&mut self, step: isize) -> Action {
@@ -1850,8 +1874,6 @@ fn wakes(message: u32) -> bool {
             | WM_APP_DICTIONARY
             | search_link::RELOAD
             | search_link::SUSPEND_HOTKEY
-            | search_link::REBUILD_INDEX
-            | search_link::CLEAR_HISTORY
             | search_link::STATUS
             | search_link::HOTKEY
     )
@@ -1891,17 +1913,6 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
         }
         search_link::SUSPEND_HOTKEY => {
             suspend_hotkey(window, wparam.0 != 0);
-            return Some(LRESULT(1));
-        }
-        search_link::REBUILD_INDEX => {
-            with_app(|app| app.rebuild_index(true))?;
-            return Some(LRESULT(1));
-        }
-        search_link::CLEAR_HISTORY => {
-            with_app(|app| {
-                app.history.clear();
-                app.history.save();
-            })?;
             return Some(LRESULT(1));
         }
         search_link::STATUS => {
@@ -2052,6 +2063,36 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
             }
         })?,
         WM_MOUSEMOVE => with_app(|app| {
+            if app.drag.is_some() {
+                let mut cursor = POINT::default();
+                unsafe {
+                    let _ = GetCursorPos(&mut cursor);
+                }
+                if let Some((grab_x, grab_y, moved)) = &mut app.drag {
+                    let (left, top) = (cursor.x - *grab_x, cursor.y - *grab_y);
+                    // A few pixels of slack, so a click is still a click.
+                    let mut rect = RECT::default();
+                    unsafe {
+                        let _ = GetWindowRect(window, &mut rect);
+                    }
+                    if *moved || (left - rect.left).abs().max((top - rect.top).abs()) > 4 {
+                        *moved = true;
+                        unsafe {
+                            let _ = SetWindowPos(
+                                window,
+                                None,
+                                left,
+                                top,
+                                0,
+                                0,
+                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                            );
+                        }
+                    }
+                }
+                app.last_mouse = (cursor.x, cursor.y);
+                return Action::None;
+            }
             let (x, y) = app.point(lparam);
             if app
                 .press
@@ -2068,6 +2109,25 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
         WM_LBUTTONDOWN => {
             let timed = with_app(|app| {
                 app.held = false;
+                // Dragging by the search bar or a blank patch moves the
+                // window; rows and chips keep their clicks, and typing is
+                // untouched (the bar has no caret positioning to steal).
+                if app.launch.is_none() {
+                    let (x, y) = app.point(lparam);
+                    let on_bar = y < render::BAR_HEIGHT;
+                    let blank = app.row_under(lparam).is_none()
+                        && app.renderer.chip_at(&app.chips(), x, y).is_none();
+                    if on_bar || blank {
+                        let mut cursor = POINT::default();
+                        let mut rect = RECT::default();
+                        unsafe {
+                            let _ = GetCursorPos(&mut cursor);
+                            let _ = GetWindowRect(window, &mut rect);
+                            SetCapture(window);
+                        }
+                        app.drag = Some((cursor.x - rect.left, cursor.y - rect.top, false));
+                    }
+                }
                 let menu_open = app.launch.as_ref().is_some_and(|l| l.popup.is_some());
                 app.press = (app.launch.is_some() && !menu_open).then(|| app.point(lparam));
                 // An app under the button starts to sink.
@@ -2125,6 +2185,19 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
             }
             with_app(|app| {
                 app.press = None;
+                if let Some((_, _, moved)) = app.drag.take() {
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
+                    if moved {
+                        let mut rect = RECT::default();
+                        unsafe {
+                            let _ = GetWindowRect(window, &mut rect);
+                        }
+                        app.remember_position(rect.left, rect.top);
+                        return Action::None;
+                    }
+                }
                 if app.launch.as_mut().is_some_and(|l| l.let_go(true)) {
                     app.time_drop();
                     redraw(window);
@@ -2156,6 +2229,13 @@ fn handle(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> Option<
             Action::None
         }
         WM_DESTROY => {
+            // Close the bundled Everything if Muelle started it; one the
+            // user already had running is theirs and stays.
+            with_app(|app| {
+                if let Some(mut bundled) = app.bundled.take() {
+                    bundled.stop();
+                }
+            });
             // SAFETY: Ends this thread's message loop.
             unsafe { PostQuitMessage(0) };
             Action::None

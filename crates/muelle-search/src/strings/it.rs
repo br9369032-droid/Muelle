@@ -2,7 +2,7 @@ use super::Strings;
 
 pub const STRINGS: Strings = Strings {
     placeholder: "Cerca",
-    indexing: "Indicizzazione…",
+    everything_off: "Everything is off — no file results",
     top_hit: "Risultato migliore",
     applications: "Applicazioni",
     system_settings: "Impostazioni di sistema",

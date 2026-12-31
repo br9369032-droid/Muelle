@@ -8,7 +8,7 @@ use muelle_config::SearchConfig;
 use crate::calc;
 use crate::contents;
 use crate::dictionary::Definition;
-use crate::history::History;
+use crate::usage::Usage;
 use crate::strings::Strings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,12 +174,11 @@ struct PreparedQuery<'a> {
     tokens: Vec<&'a str>,
     char_len: usize,
     starts_with_unins: bool,
-    chosen_target: Option<&'a str>,
     has_uses: bool,
 }
 
 impl<'a> PreparedQuery<'a> {
-    fn new(query: &'a str, history: &'a History) -> Self {
+    fn new(query: &'a str, usage: &'a Usage) -> Self {
         let mut alnum = String::with_capacity(query.len());
         let mut alnum_sep_only = true;
         let mut char_len = 0usize;
@@ -203,8 +202,7 @@ impl<'a> PreparedQuery<'a> {
             tokens,
             char_len,
             starts_with_unins: query.starts_with("unins"),
-            chosen_target: history.chosen_for(query),
-            has_uses: history.has_uses(),
+            has_uses: usage.has_uses(),
         }
     }
 }
@@ -324,7 +322,7 @@ fn subsequence_score(query: &str, words: &str) -> Option<i32> {
 }
 
 /// The rank of an entry whose name matched with `score`.
-fn rank(q: &PreparedQuery<'_>, entry: &Entry, history: &History, mut score: i32) -> i32 {
+fn rank(q: &PreparedQuery<'_>, entry: &Entry, usage: &Usage, mut score: i32) -> i32 {
     score += match entry.kind {
         Kind::App => 200,
         Kind::Setting => 80,
@@ -338,10 +336,7 @@ fn rank(q: &PreparedQuery<'_>, entry: &Entry, history: &History, mut score: i32)
         score -= 400;
     }
     if q.has_uses {
-        score += history.frequency_boost(&entry.target);
-    }
-    if q.chosen_target == Some(entry.target.as_str()) {
-        score += 500;
+        score += usage.frequency_boost(&entry.target);
     }
     score
 }
@@ -485,6 +480,8 @@ impl<'a> TopK<'a> {
 
 /// The most rows that can ever be shown.
 pub const MAX_ROWS: usize = 12;
+/// Content matches shown among ordinary results.
+const CONTENT_RESULTS: usize = 3;
 
 /// The kinds listed under headings of their own, and how many of each first.
 const SECTIONS: [(Kind, usize); 4] = [
@@ -541,15 +538,13 @@ impl<'a> Query<'a> {
     }
 
     /// The terms to look for inside files and how many files are wanted.
-    /// `inline` says whether ordinary searches include file contents.
-    pub fn content_search(&self, inline: bool) -> Option<(Vec<String>, usize)> {
+    /// File contents are always searched; there is no switch for it.
+    pub fn content_search(&self) -> Option<(Vec<String>, usize)> {
         let (text, minimum) = match *self {
             Query::Contents(text) => (text, 2),
             // Short words match nearly everything, and sums are not meant
             // as file searches.
-            Query::General(text) if inline && calc::evaluate(text).is_none() => {
-                (text, 3)
-            }
+            Query::General(text) if calc::evaluate(text).is_none() => (text, 3),
             _ => return None,
         };
         let terms = contents::terms(text);
@@ -598,37 +593,26 @@ fn row(section: &'static str, entry: Entry) -> Row {
 }
 
 /// The categories the results can be narrowed to, in the order of their chips
-/// and of Ctrl+1 onwards. Kinds turned off in the settings are left out.
-pub fn categories(config: &SearchConfig, strings: &Strings) -> Vec<(Kind, &'static str)> {
-    [
-        (Kind::App, strings.applications, config.show_apps),
-        (
-            Kind::File,
-            strings.documents,
-            config.show_files || config.show_contents,
-        ),
-        (Kind::Folder, strings.folders, config.show_folders),
-        // This program's own settings can always be found.
-        (Kind::Setting, strings.system_settings, true),
+/// and of Ctrl+1 onwards. Every kind is always searched.
+pub fn categories(_config: &SearchConfig, strings: &Strings) -> Vec<(Kind, &'static str)> {
+    vec![
+        (Kind::App, strings.applications),
+        (Kind::File, strings.documents),
+        (Kind::Folder, strings.folders),
+        (Kind::Setting, strings.system_settings),
     ]
-    .into_iter()
-    .filter(|&(.., shown)| shown)
-    .map(|(kind, label, _)| (kind, label))
-    .collect()
 }
 
-/// The longest learned query shown as a badge.
+/// The longest quick-key badge shown.
 const MAX_BADGE: usize = 6;
 
-/// The quick key of an entry for `query`: what the user chose it with before,
-/// or else its initials when those are being typed.
-fn badge(query: &str, entry: &Entry, history: &History) -> Option<String> {
+/// The quick key of an entry for `query`: its initials, when those are
+/// being typed. What was typed before is not remembered, so there is no
+/// learned badge.
+fn badge(query: &str, entry: &Entry) -> Option<String> {
     let length = query.chars().count();
     if entry.target.is_empty() || query.contains(char::is_whitespace) {
         return None;
-    }
-    if length <= MAX_BADGE && history.chose(query, &entry.target) {
-        return Some(query.to_string());
     }
     let named = matches!(entry.kind, Kind::App | Kind::Setting);
     (named && length >= 2 && starts_with(entry.initials(), query).is_some())
@@ -643,7 +627,7 @@ fn notice(section: &'static str, title: impl Into<String>, note: &str) -> Row {
 pub fn search<'a>(
     input: &str,
     entries: Entries<'a, '_>,
-    history: &History,
+    usage: &Usage,
     config: &SearchConfig,
     extras: &Extras<'a>,
     only: Option<Kind>,
@@ -654,13 +638,13 @@ pub fn search<'a>(
         Query::Contents(text) => content_results(text, extras),
         Query::General(text) => {
             let mut rows = match only {
-                Some(kind) => category_results(text, kind, entries, history, config, extras),
-                None => general_results(text, entries, history, config, extras),
+                Some(kind) => category_results(text, kind, entries, usage, config, extras),
+                None => general_results(text, entries, usage, config, extras),
             };
             let query = text.to_lowercase();
             for row in &mut rows {
                 if row.badge.is_none() {
-                    row.badge = badge(&query, &row.entry, history);
+                    row.badge = badge(&query, &row.entry);
                 }
             }
             rows
@@ -668,20 +652,8 @@ pub fn search<'a>(
     }
 }
 
-#[inline]
-fn entry_allowed(entry: &Entry, config: &SearchConfig) -> bool {
-    match entry.kind {
-        Kind::App => config.show_apps,
-        // This program's own settings can always be found.
-        Kind::Setting => config.show_system_settings || !entry.target.starts_with("ms-settings:"),
-        Kind::Folder => config.show_folders,
-        Kind::File => config.show_files,
-        _ => true,
-    }
-}
-
 /// The most Everything matches considered for one query.
-const EVERYTHING_LIMIT: usize = 50;
+const EVERYTHING_LIMIT: usize = 200;
 
 /// Everything's matches that may be shown, ranked, de-duplicated among
 /// themselves by path (case-insensitively) and capped. `only` narrows to
@@ -690,14 +662,14 @@ const EVERYTHING_LIMIT: usize = 50;
 fn everything_ranked<'a>(
     prepared: &PreparedQuery<'_>,
     extras: &Extras<'a>,
-    history: &History,
-    config: &SearchConfig,
+    usage: &Usage,
+    _config: &SearchConfig,
     only: Option<Kind>,
 ) -> Vec<(i32, &'a Entry)> {
     let mut seen: Vec<String> = Vec::new();
     let mut ranked = Vec::new();
     for entry in extras.everything.iter().take(EVERYTHING_LIMIT) {
-        if only.is_some_and(|kind| entry.kind != kind) || !entry_allowed(entry, config) {
+        if only.is_some_and(|kind| entry.kind != kind) {
             continue;
         }
         let key = entry.target.to_lowercase();
@@ -710,7 +682,7 @@ fn everything_ranked<'a>(
         // belongs in the list, a little below a plain name match. The small
         // penalty also lets the local copy win a tie.
         let score = match_score(prepared, entry).unwrap_or(350);
-        ranked.push((rank(prepared, entry, history, score) - 5, entry));
+        ranked.push((rank(prepared, entry, usage, score) - 5, entry));
     }
     ranked
 }
@@ -725,7 +697,7 @@ fn category_results(
     text: &str,
     kind: Kind,
     entries: Entries<'_, '_>,
-    history: &History,
+    usage: &Usage,
     config: &SearchConfig,
     extras: &Extras,
 ) -> Vec<Row> {
@@ -735,15 +707,15 @@ fn category_results(
         .find(|&(k, _)| k == kind)
         .map_or(strings.top_hit, |(_, label)| label);
     let query = text.to_lowercase();
-    let prepared = PreparedQuery::new(&query, history);
+    let prepared = PreparedQuery::new(&query, usage);
     let mut top = TopK::new(extras.max_rows);
     scan(&prepared, entries, |entry, score| {
-        if entry.kind == kind && entry_allowed(entry, config) {
-            top.push(rank(&prepared, entry, history, score), entry);
+        if entry.kind == kind {
+            top.push(rank(&prepared, entry, usage, score), entry);
         }
     });
     if matches!(kind, Kind::File | Kind::Folder) {
-        for (score, entry) in everything_ranked(&prepared, extras, history, config, Some(kind)) {
+        for (score, entry) in everything_ranked(&prepared, extras, usage, config, Some(kind)) {
             if !already_kept(top.items.iter().map(|&(_, e)| e), entry) {
                 top.push(score, entry);
             }
@@ -756,7 +728,6 @@ fn category_results(
         .collect();
     // Documents also covers what is found inside them.
     if kind == Kind::File
-        && config.show_contents
         && let Contents::Found(files) = extras.contents
     {
         let inside: Vec<Row> = files
@@ -827,7 +798,7 @@ fn content_results(text: &str, extras: &Extras) -> Vec<Row> {
 fn general_results<'a>(
     text: &str,
     entries: Entries<'a, '_>,
-    history: &History,
+    usage: &Usage,
     config: &SearchConfig,
     extras: &Extras<'a>,
 ) -> Vec<Row> {
@@ -835,8 +806,7 @@ fn general_results<'a>(
     let strings = extras.strings;
     let mut rows = Vec::new();
 
-    if config.show_calculator
-        && let Some(value) = calc::evaluate(text)
+    if let Some(value) = calc::evaluate(text)
     {
         let answer = calc::format(value);
         rows.push(row(
@@ -844,16 +814,13 @@ fn general_results<'a>(
             Entry::new(Kind::Calculator, format!("= {answer}"), answer),
         ));
     }
-    let prepared = PreparedQuery::new(&query, history);
+    let prepared = PreparedQuery::new(&query, usage);
     // Keep at most `limit + 1` best matches per section so removing the single
     // overall top hit still leaves up to `limit` items for each section.
     let mut buckets: [TopK<'a>; SECTIONS.len()] = SECTIONS.map(|(_, limit)| TopK::new(limit + 1));
     let mut other_top = TopK::new(1);
     scan(&prepared, entries, |entry, score| {
-        if !entry_allowed(entry, config) {
-            return;
-        }
-        let score = rank(&prepared, entry, history, score);
+        let score = rank(&prepared, entry, usage, score);
         if let Some(index) = SECTIONS.iter().position(|&(kind, _)| kind == entry.kind) {
             buckets[index].push(score, entry);
         } else {
@@ -862,8 +829,8 @@ fn general_results<'a>(
     });
 
     // Everything's whole-disk matches join the file and folder sections,
-    // unless the local index already has that path among the kept rows.
-    for (score, entry) in everything_ranked(&prepared, extras, history, config, None) {
+    // unless that path is already among the kept rows.
+    for (score, entry) in everything_ranked(&prepared, extras, usage, config, None) {
         let kept = buckets
             .iter()
             .flat_map(|bucket| bucket.items.iter().map(|&(_, e)| e))
@@ -876,16 +843,13 @@ fn general_results<'a>(
         }
     }
 
-    let definition = extras
-        .definition
-        .filter(|_| config.show_definitions)
-        .map(|found| {
-            let target = format!("define {}", found.word);
-            let entry = Entry::new(Kind::Definition, found.word.as_str(), target);
-            row(strings.definition, entry.with_note(found.summary(strings)))
-        });
+    let definition = extras.definition.map(|found| {
+        let target = format!("define {}", found.word);
+        let entry = Entry::new(Kind::Definition, found.word.as_str(), target);
+        row(strings.definition, entry.with_note(found.summary(strings)))
+    });
     let files: &[Entry] = match extras.contents {
-        Contents::Found(files) if config.show_contents => files,
+        Contents::Found(files) => files,
         _ => &[],
     };
 
@@ -895,7 +859,7 @@ fn general_results<'a>(
     let free = extras.max_rows.saturating_sub(fixed);
     let content_slots = files
         .len()
-        .min(config.content_results as usize)
+        .min(CONTENT_RESULTS)
         .min(free.saturating_sub(1));
     let mut budget = free - content_slots;
 
@@ -988,16 +952,16 @@ mod tests {
     fn search<'a>(
         input: &str,
         entries: impl IntoIterator<Item = &'a Entry>,
-        history: &History,
+        usage: &Usage,
         config: &SearchConfig,
     ) -> Vec<Row> {
-        with_extras(input, entries, history, config, None, &Contents::Pending)
+        with_extras(input, entries, usage, config, None, &Contents::Pending)
     }
 
     fn with_extras<'a>(
         input: &str,
         entries: impl IntoIterator<Item = &'a Entry>,
-        history: &History,
+        usage: &Usage,
         config: &SearchConfig,
         definition: Option<&Definition>,
         contents: &Contents,
@@ -1016,7 +980,7 @@ mod tests {
             files: &files,
             narrowing: &mut Narrowing::default(),
         };
-        super::search(input, entries, history, config, &extras, None)
+        super::search(input, entries, usage, config, &extras, None)
     }
 
     /// Files and folders go to the index, the rest to the short list, as the
@@ -1053,12 +1017,12 @@ mod tests {
         assert_eq!(Query::parse("é"), Query::General("é"));
         assert_eq!(Query::parse("ice cream").word(), Some("ice cream"));
         assert_eq!(Query::parse("v2.txt").word(), None);
-        assert!(Query::parse("6*7").content_search(true).is_none());
-        assert!(Query::parse("ab").content_search(true).is_none());
-        assert!(Query::parse("in:ab").content_search(true).is_some());
-        assert!(Query::parse("define cat").content_search(true).is_none());
-        assert!(Query::parse("report").content_search(false).is_none());
-        assert!(Query::parse("in:report").content_search(false).is_some());
+        assert!(Query::parse("6*7").content_search().is_none());
+        assert!(Query::parse("ab").content_search().is_none());
+        assert!(Query::parse("in:ab").content_search().is_some());
+        assert!(Query::parse("define cat").content_search().is_none());
+        assert!(Query::parse("report").content_search().is_some());
+        assert!(Query::parse("in:report").content_search().is_some());
     }
 
     #[test]
@@ -1074,8 +1038,8 @@ mod tests {
             file("C:\\docs\\c.pdf"),
         ]);
         let word = definition();
-        let history = History::default();
-        let rows = with_extras("report", &names, &history, &settings(), Some(&word), &found);
+        let usage = Usage::default();
+        let rows = with_extras("report", &names, &usage, &settings(), Some(&word), &found);
         assert_eq!(rows.len(), ROWS);
         let sections: Vec<&str> = rows.iter().map(|r| r.section).collect();
         assert_eq!(sections[0], "Top Hit");
@@ -1098,26 +1062,26 @@ mod tests {
     #[test]
     fn definition_and_content_modes() {
         let none: [Entry; 0] = [];
-        let history = History::default();
+        let usage = Usage::default();
         let word = definition();
         let pending = Contents::Pending;
         let rows = with_extras(
             "define report",
             &none,
-            &history,
+            &usage,
             &settings(),
             Some(&word),
             &pending,
         );
         assert_eq!(rows[0].entry.kind, Kind::FullDefinition);
         assert!(rows[0].entry.target.contains("1. an account"));
-        let rows = search("define qzx", &none, &history, &settings());
+        let rows = search("define qzx", &none, &usage, &settings());
         assert_eq!(rows[0].entry.kind, Kind::Notice);
 
-        let rows = search("in:tax", &none, &history, &settings());
+        let rows = search("in:tax", &none, &usage, &settings());
         assert_eq!(rows[0].entry.name, "Searching inside files\u{2026}");
         let found = Contents::Found((0..30).map(|i| file(&format!("C:\\{i}.txt"))).collect());
-        let rows = with_extras("in:tax", &none, &history, &settings(), None, &found);
+        let rows = with_extras("in:tax", &none, &usage, &settings(), None, &found);
         assert_eq!(rows.len(), ROWS);
         assert!(rows.iter().all(|r| r.entry.kind == Kind::File));
     }
@@ -1132,7 +1096,7 @@ mod tests {
     }
 
     fn top(query: &str, entries: &[Entry]) -> String {
-        search(query, entries, &History::default(), &settings())[0]
+        search(query, entries, &Usage::default(), &settings())[0]
             .entry
             .name
             .clone()
@@ -1163,7 +1127,7 @@ mod tests {
         ];
         assert_eq!(top("wifi", &entries), "Wi-Fi");
         assert_eq!(top("7zip", &entries), "7-Zip File Manager");
-        let none = search("++", &entries, &History::default(), &settings());
+        let none = search("++", &entries, &Usage::default(), &settings());
         assert!(none.is_empty());
     }
 
@@ -1174,23 +1138,23 @@ mod tests {
             app("Uninstall Steam"),
             app("Steam"),
         ];
-        let rows = search("steam", &entries, &History::default(), &settings());
+        let rows = search("steam", &entries, &Usage::default(), &settings());
         assert_eq!(rows[0].entry.name, "Steam");
         assert_eq!(rows[1].entry.name, "Uninstall Steam");
         assert_eq!(top("uninstall", &entries), "Uninstall Steam");
     }
 
     #[test]
-    fn history_changes_the_top_hit() {
+    fn usage_changes_the_top_hit() {
         let apps = [app("Paint"), app("PowerPoint")];
-        let mut history = History::default();
+        let mut usage = Usage::default();
         assert_eq!(
-            search("p", &apps, &history, &settings())[0].entry.name,
+            search("p", &apps, &usage, &settings())[0].entry.name,
             "Paint"
         );
-        history.record("p", &apps[1].target, 1);
+        usage.record(&apps[1].target, 1); usage.record(&apps[1].target, 2);
         assert_eq!(
-            search("p", &apps, &history, &settings())[0].entry.name,
+            search("p", &apps, &usage, &settings())[0].entry.name,
             "PowerPoint"
         );
     }
@@ -1199,7 +1163,7 @@ mod tests {
     fn result_count_is_capped() {
         let mut entries: Vec<Entry> = (0..30).map(|i| app(&format!("Report app {i}"))).collect();
         entries.extend((0..30).map(|i| file(&format!("C:\\docs\\report {i}.pdf"))));
-        let rows = search("report", &entries, &History::default(), &settings());
+        let rows = search("report", &entries, &Usage::default(), &settings());
         assert_eq!(rows.len(), ROWS);
         assert!(rows.iter().any(|r| r.section == "Documents"));
     }
@@ -1207,8 +1171,8 @@ mod tests {
     #[test]
     fn calculator_and_empty_input() {
         let none: [Entry; 0] = [];
-        let history = History::default();
-        assert!(search("   ", &none, &history, &settings()).is_empty());
+        let usage = Usage::default();
+        assert!(search("   ", &none, &usage, &settings()).is_empty());
         assert_eq!(top("6*7", &none), "= 42");
     }
 
@@ -1216,7 +1180,7 @@ mod tests {
     fn web_addresses_and_keywords_find_nothing() {
         // The launcher is local only: no web search, no site keywords and
         // no opening a typed address in the browser.
-        let history = History::default();
+        let usage = Usage::default();
         for query in [
             "github.com",
             "github.com/rust-lang",
@@ -1225,46 +1189,32 @@ mod tests {
             "a b&c",
         ] {
             assert!(
-                search(query, &[], &history, &settings()).is_empty(),
+                search(query, &[], &usage, &settings()).is_empty(),
                 "{query}"
             );
         }
     }
 
     #[test]
-    fn settings_hide_kinds_of_result() {
+    fn every_kind_is_always_searched() {
+        // There are no result-category switches any more: apps, settings,
+        // folders, files, contents, definitions and the calculator all
+        // answer, whatever an older settings file said.
         let entries = [
             app("Report Maker"),
             file("C:\\report.txt"),
             Entry::new(Kind::Setting, "Report settings", "ms-settings:x"),
-            Entry::new(Kind::Setting, "Report window", "muelle:search-settings"),
         ];
-        let mut config = settings();
-        config.show_apps = false;
-        config.show_system_settings = false;
-        config.show_definitions = false;
-        config.show_contents = false;
+        let config = settings();
         let word = definition();
         let found = Contents::Found(vec![file("C:\\other.pdf")]);
-        let history = History::default();
-        let rows = with_extras("report", &entries, &history, &config, Some(&word), &found);
+        let usage = Usage::default();
+        let rows = with_extras("report", &entries, &usage, &config, Some(&word), &found);
         let names: Vec<&str> = rows.iter().map(|r| r.entry.name.as_str()).collect();
-        assert_eq!(names, ["report.txt", "Report window"]);
-
-        config.show_calculator = false;
-        assert!(search("6*7", &entries, &history, &config).is_empty());
-        assert!(search("github.com", &entries, &history, &config).is_empty());
-        // Asking for a definition still works.
-        let pending = Contents::Pending;
-        let rows = with_extras(
-            "define report",
-            &[],
-            &history,
-            &config,
-            Some(&word),
-            &pending,
-        );
-        assert_eq!(rows.len(), 1);
+        assert!(names.contains(&"Report Maker"), "{names:?}");
+        assert!(names.contains(&"report.txt"), "{names:?}");
+        assert!(names.contains(&"Report settings"), "{names:?}");
+        assert_eq!(top("6*7", &entries), "= 42");
     }
 
     #[test]
@@ -1284,7 +1234,7 @@ mod tests {
     #[test]
     fn narrows_to_a_category() {
         let entries = [app("Report Maker"), file("C:\\docs\\report.txt")];
-        let history = History::default();
+        let usage = Usage::default();
         let found = Contents::Found(vec![file("C:\\docs\\other.pdf")]);
         let narrowed = |kind| {
             let extras = Extras {
@@ -1304,7 +1254,7 @@ mod tests {
             super::search(
                 "report",
                 entries,
-                &history,
+                &usage,
                 &settings(),
                 &extras,
                 Some(kind),
@@ -1323,14 +1273,15 @@ mod tests {
     #[test]
     fn shows_quick_keys() {
         let apps = [app("Visual Studio Code")];
-        let mut history = History::default();
-        let key = |text: &str, history: &History| {
-            search(text, &apps, history, &settings())[0].badge.clone()
+        let mut usage = Usage::default();
+        let key = |text: &str, usage: &Usage| {
+            search(text, &apps, usage, &settings())[0].badge.clone()
         };
-        assert_eq!(key("vs", &history).as_deref(), Some("vsc"));
-        assert_eq!(key("visual", &history), None);
-        history.record("vis", &apps[0].target, 1);
-        assert_eq!(key("vis", &history).as_deref(), Some("vis"));
+        assert_eq!(key("vs", &usage).as_deref(), Some("vsc"));
+        assert_eq!(key("visual", &usage), None);
+        // Opening it does not teach a badge: typed queries are not kept.
+        usage.record(&apps[0].target, 1);
+        assert_eq!(key("vis", &usage), None);
     }
 
     #[test]
@@ -1348,7 +1299,7 @@ mod tests {
         entries.push(file("C:\\a.txt"));
         entries.push(app("Alpha"));
         entries.push(app("Alpha Beta"));
-        let rows = search("a", &entries, &History::default(), &settings());
+        let rows = search("a", &entries, &Usage::default(), &settings());
         // 1 Top Hit (Alpha) + 1 remaining App + 5 Files (section cap) = 7 rows.
         assert_eq!(rows.len(), 7);
         assert_eq!(rows[0].entry.name, "Alpha");
@@ -1375,7 +1326,7 @@ mod tests {
         .chain([app("Report Maker"), app("Visual Studio Code")])
         .collect();
         let apps = [app("Notepad")];
-        let history = History::default();
+        let usage = Usage::default();
         let extras = Extras {
             definition: None,
             has_dictionary: true,
@@ -1401,30 +1352,30 @@ mod tests {
                     files: &files,
                     narrowing: &mut narrowing,
                 };
-                let narrowed = super::search(text, narrowed, &history, &settings(), &extras, only);
+                let narrowed = super::search(text, narrowed, &usage, &settings(), &extras, only);
                 let whole = Entries {
                     apps: &apps,
                     files: &files,
                     narrowing: &mut Narrowing::default(),
                 };
-                let whole = super::search(text, whole, &history, &settings(), &extras, only);
+                let whole = super::search(text, whole, &usage, &settings(), &extras, only);
                 assert_eq!(names(narrowed), names(whole), "{text:?} in {only:?}");
             }
         }
     }
 
     #[test]
-    fn everything_matches_merge_without_duplicating_the_local_index() {
+    fn everything_matches_merge_without_duplicates() {
         let local = [file("C:\\docs\\report.txt")];
         let everything = [
-            // Already in the local index, in another case: shown once.
+            // Already listed, in another case: shown once.
             file("c:\\DOCS\\report.txt"),
             file("D:\\elsewhere\\report-final.pdf"),
             Entry::new(Kind::Folder, "Reports", "E:\\Reports"),
             // A duplicate within Everything's own answers.
             file("d:\\elsewhere\\REPORT-final.pdf"),
         ];
-        let history = History::default();
+        let usage = Usage::default();
         let extras = Extras {
             definition: None,
             has_dictionary: true,
@@ -1439,7 +1390,7 @@ mod tests {
             files: &files,
             narrowing: &mut Narrowing::default(),
         };
-        let rows = super::search("report", entries, &history, &settings(), &extras, None);
+        let rows = super::search("report", entries, &usage, &settings(), &extras, None);
         let targets: Vec<&str> = rows.iter().map(|r| r.entry.target.as_str()).collect();
         assert_eq!(
             targets
@@ -1458,9 +1409,8 @@ mod tests {
             .unwrap();
         assert_eq!(row.entry.detail(&crate::strings::ENGLISH), "D:\\elsewhere");
 
-        // Turned-off kinds stay off, and the category view merges too.
-        let mut config = settings();
-        config.show_folders = false;
+        // The category view merges too, and folders are always searched.
+        let config = settings();
         let (apps, files) = split(&local);
         let entries = Entries {
             apps: &apps,
@@ -1470,23 +1420,22 @@ mod tests {
         let rows = super::search(
             "report",
             entries,
-            &history,
+            &usage,
             &config,
             &extras,
-            Some(Kind::File),
+            Some(Kind::Folder),
         );
         let targets: Vec<&str> = rows.iter().map(|r| r.entry.target.as_str()).collect();
-        assert!(targets.contains(&"D:\\elsewhere\\report-final.pdf"));
-        assert!(!targets.contains(&"E:\\Reports"));
+        assert!(targets.contains(&"E:\\Reports"));
     }
 
     #[test]
     fn everything_matches_are_capped() {
-        let everything: Vec<Entry> = (0..80)
+        let everything: Vec<Entry> = (0..250)
             .map(|i| file(&format!("D:\\disk\\report-{i:02}.txt")))
             .collect();
-        let history = History::default();
-        let prepared = PreparedQuery::new("report", &history);
+        let usage = Usage::default();
+        let prepared = PreparedQuery::new("report", &usage);
         let extras = Extras {
             definition: None,
             has_dictionary: true,
@@ -1498,7 +1447,7 @@ mod tests {
         let ranked = everything_ranked(
             &prepared,
             &extras,
-            &history,
+            &usage,
             &settings(),
             None,
         );

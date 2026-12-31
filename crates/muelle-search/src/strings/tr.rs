@@ -2,7 +2,7 @@ use super::Strings;
 
 pub const STRINGS: Strings = Strings {
     placeholder: "Ara",
-    indexing: "Dizin oluşturuluyor\u{2026}",
+    everything_off: "Everything is off — no file results",
     top_hit: "En İyi Sonuç",
     applications: "Uygulamalar",
     system_settings: "Sistem Ayarları",

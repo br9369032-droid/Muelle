@@ -57,6 +57,7 @@ pub(super) const TEXT: Strings = Strings {
     turn_hiding_off: "자동 숨김 끄기(&O)",
     quit_dock: "Muelle 종료(&M)",
     start: "시작",
+    search: "Search",
     remove: "제거",
     close_window: "닫기(&C)",
     ungroup: "그룹 해제(&U)",

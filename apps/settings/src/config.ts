@@ -159,25 +159,16 @@ export interface SearchConfig {
   maxRows: number;
   compact: boolean;
   headers: boolean;
-  showApps: boolean;
-  showSystemSettings: boolean;
-  showFolders: boolean;
-  showFiles: boolean;
-  showContents: boolean;
-  showDefinitions: boolean;
-  showCalculator: boolean;
-  contentResults: number;
-  learn: boolean;
-  /** Whole-disk file-name search through a running Everything. */
+  /** Whole-disk file-name search through Everything. */
   everything: boolean;
-  standardFolders: Record<
-    "desktop" | "documents" | "downloads" | "pictures" | "music" | "videos",
-    boolean
-  >;
-  folders: string[];
-  excludedFolders: string[];
-  hiddenFiles: boolean;
-  refreshMinutes: number;
+  /** Start the bundled portable Everything with Muelle (no service, no
+   * administrator rights; folder indexing of every fixed drive). */
+  everythingAutostart: boolean;
+  /** A magnifier in the Dock that opens the search window. */
+  dockEntry: boolean;
+  /** Where the search window was dragged to; null opens it centred. */
+  windowX: number | null;
+  windowY: number | null;
 }
 
 /** The ranges `muelle_config` keeps these settings within. */
@@ -187,7 +178,6 @@ export const SEARCH_LIMITS = {
   corners: { min: 0, max: 28 },
   position: { min: 0, max: 40 },
   maxRows: { min: 4, max: 12 },
-  contentResults: { min: 1, max: 6 },
 } as const;
 
 /** Mirrors `muelle_config::MenuBarIcon`. */
@@ -555,12 +545,12 @@ export interface SearchStatus {
   dictionary: boolean;
   /** Whether Everything is running, for whole-disk file-name search. */
   everything: boolean;
+  /** The bundled Everything's version, when there is one. */
+  everythingVersion: string | null;
 }
 export const loadSearchStatus = () => invoke<SearchStatus>("search_status");
 /** Releases the search shortcut while a new one is typed, then claims it again. */
 export const suspendSearchHotkey = (suspend: boolean) =>
   invoke<void>("suspend_search_hotkey", { suspend });
-export const rebuildSearchIndex = () => invoke<void>("rebuild_search_index");
-export const clearSearchHistory = () => invoke<void>("clear_search_history");
 /** The section Settings was started to show, if any. */
 export const initialSection = () => invoke<string | null>("initial_section");

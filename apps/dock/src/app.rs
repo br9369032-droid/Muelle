@@ -380,6 +380,7 @@ const MERGE_SIDE: f32 = 0.25;
 const GROUP_LABEL_CHARS: usize = 48;
 
 const START_ID: &str = "muelle:start";
+const SEARCH_ID: &str = "muelle:search";
 const WINDOW_ID_PREFIX: &str = "muelle:window:";
 const WINDOW_TITLE_CHARS: usize = 40;
 /// Fraction of a thumbnail slot covered by the app badge (see `scene`).
@@ -513,6 +514,8 @@ enum Role {
     Group,
     /// Opens Start, or Launchpad while it takes Start's place.
     Start,
+    /// Opens the search window, as the shortcut and menu bar do.
+    Search,
     /// A minimized window, shown as a live thumbnail.
     Window,
     Folder,

@@ -2,8 +2,10 @@
 //! spoken to directly over its public `WM_COPYDATA` IPC protocol
 //! (`everything_ipc.h` from the Everything SDK; no Everything DLL is bundled
 //! or loaded). Everything is optional: when it is not running, or a query
-//! fails or times out, this quietly answers with no results and the local
-//! index carries on alone.
+//! fails or times out, this quietly answers with no results (there is no
+//! local file index to fall back on) and the caller says so in the window.
+//! It also owns the bundled portable Everything: started as the current
+//! user with folder indexing only, never as a service and never elevated.
 //!
 //! The protocol, as documented by voidtools
 //! (<https://www.voidtools.com/support/everything/sdk/ipc_c_example/> and
@@ -21,8 +23,11 @@
 //!   therefore 8 + 8 + 4 + 4 + 4 = 28 bytes before the string.
 //! - `search_flags` bits: `EVERYTHING_IPC_MATCHCASE` 0x1,
 //!   `EVERYTHING_IPC_MATCHWHOLEWORD` 0x2, `EVERYTHING_IPC_MATCHPATH` 0x4,
-//!   `EVERYTHING_IPC_REGEX` 0x8. We send 0: case-insensitive, file names
-//!   only, Everything's usual space-separated AND terms.
+//!   `EVERYTHING_IPC_REGEX` 0x8. We send `MATCHPATH`: case-insensitive, and
+//!   terms match anywhere in the full path, so a pasted path or a folder
+//!   above the file finds it too. (Sending 0 matched file names only, which
+//!   made a search for a path return nothing.) Each typed word is quoted,
+//!   so Everything's operators (`|`, `!`, `:`, wildcards) stay literal.
 //! - Everything answers by sending `WM_COPYDATA` to `reply_hwnd` with
 //!   `dwData` set to the `reply_copydata_message` we chose, carrying an
 //!   `EVERYTHING_IPC_LISTW` (also pack(1)): `totfolders`, `totfiles`,
@@ -73,12 +78,14 @@ const ITEM_FOLDER: u32 = 0x1;
 const ITEM_DRIVE: u32 = 0x2;
 
 /// The most results asked of Everything for one query.
-pub const MAX_RESULTS: usize = 50;
+pub const MAX_RESULTS: usize = 200;
+/// `EVERYTHING_IPC_MATCHPATH`: match the full path, not just the name.
+const MATCH_PATH: u32 = 0x4;
 /// Waits for a pause in typing before querying, as the contents search does.
 const PAUSE: Duration = Duration::from_millis(120);
 /// How long a query may take before it is abandoned. Everything answers
 /// from memory, so this is generous; it only bounds a hung or busy one.
-const TIMEOUT: Duration = Duration::from_millis(400);
+const TIMEOUT: Duration = Duration::from_millis(1200);
 /// Longer input than this is not a file-name search.
 const MAX_QUERY_CHARS: usize = 256;
 
@@ -89,9 +96,41 @@ pub struct Request {
 
 pub struct Response {
     pub id: u64,
-    /// Empty when Everything is not running or did not answer: the caller
-    /// simply shows the local results, with no error anywhere.
+    /// Whether Everything's IPC window was there at all, so the caller can
+    /// tell "not running" (and say files cannot be searched) from "ran and
+    /// found nothing".
+    pub running: bool,
     pub files: Vec<Entry>,
+}
+
+/// Whether Everything is running and answering IPC.
+#[must_use]
+pub fn is_running() -> bool {
+    find_everything().is_some()
+}
+
+/// The typed text as an Everything search: every word quoted, so operators
+/// and wildcards are literal, words still ANDed. Quotes the user typed are
+/// dropped rather than nested.
+fn literal_query(text: &str) -> String {
+    text.split_whitespace()
+        .map(|word| format!("\"{}\"", word.replace('"', "")))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The last path segment of a path-like query, for a second try when the
+/// whole path matched nothing (the folder may live elsewhere now).
+fn last_segment(text: &str) -> Option<String> {
+    let text = text.trim().trim_matches('"');
+    if !text.contains(['\\', '/', ':']) {
+        return None;
+    }
+    let segment = text
+        .rsplit(['\\', '/'])
+        .find(|part| !part.trim().is_empty())?
+        .trim();
+    (segment.chars().count() >= 2 && segment != text).then(|| segment.to_owned())
 }
 
 /// Whether `text` is worth asking Everything about. One ASCII letter would
@@ -116,10 +155,13 @@ pub fn spawn(window: HWND, message: u32) -> (Sender<Request>, Receiver<Response>
             while let Ok(newer) = incoming.recv_timeout(PAUSE) {
                 request = newer;
             }
-            let files = reply.map_or_else(Vec::new, |reply| query(reply, &request.text));
+            let (running, files) = reply.map_or((false, Vec::new()), |reply| {
+                query(reply, &request.text)
+            });
             if outgoing
                 .send(Response {
                     id: request.id,
+                    running,
                     files,
                 })
                 .is_err()
@@ -218,19 +260,50 @@ fn find_everything() -> Option<HWND> {
     }
 }
 
-/// One query, on the worker thread that owns `reply`. Any failure — above
-/// all Everything simply not running — is an empty answer.
-fn query(reply: HWND, text: &str) -> Vec<Entry> {
+/// One query, on the worker thread that owns `reply`. Returns whether
+/// Everything is running and what it found. Counts and failure stages are
+/// logged (never the typed text), so a "connected but finds nothing" report
+/// can be told apart from a timeout or a rejected query.
+fn query(reply: HWND, text: &str) -> (bool, Vec<Entry>) {
     if !should_query(text) {
-        return Vec::new();
+        return (is_running(), Vec::new());
     }
-    // Probe on every query: Everything is opened only when wanted, so "not
-    // running" is the common case and must cost nothing.
+    // Probe on every query: an Everything the user opened themselves is
+    // used as it is, and "not running" must cost nothing.
     let Some(everything) = find_everything() else {
-        return Vec::new();
+        muelle_shell::log::line("everything: query skipped, not running");
+        return (false, Vec::new());
     };
+    let found = ask(reply, everything, &literal_query(text));
+    if !found.is_empty() {
+        return (true, found);
+    }
+    // A pasted path that matches nothing may have moved: try its last
+    // segment on its own before giving up.
+    if let Some(segment) = last_segment(text) {
+        let found = ask(reply, everything, &literal_query(&segment));
+        if !found.is_empty() {
+            muelle_shell::log::line(&format!(
+                "everything: path query empty, last segment found {}",
+                found.len()
+            ));
+            return (true, found);
+        }
+    }
+    (true, found)
+}
+
+/// Sends one already-built search string and waits for the reply list.
+fn ask(reply: HWND, everything: HWND, search: &str) -> Vec<Entry> {
     REPLY.with(|slot| *slot.borrow_mut() = None);
-    let encoded = encode_query(reply.0 as usize, COPYDATA_REPLY, 0, 0, MAX_RESULTS as u32, text.trim());
+    let encoded = encode_query(
+        reply.0 as usize,
+        COPYDATA_REPLY,
+        MATCH_PATH,
+        0,
+        MAX_RESULTS as u32,
+        search,
+    );
     let mut cds = COPYDATASTRUCT {
         dwData: COPYDATA_QUERY_W,
         cbData: encoded.len() as u32,
@@ -250,7 +323,11 @@ fn query(reply: HWND, text: &str) -> Vec<Entry> {
             Some(&raw mut accepted),
         )
     };
-    if delivered.0 == 0 || accepted != 1 {
+    if delivered.0 == 0 || accepted == 0 {
+        muelle_shell::log::line(&format!(
+            "everything: query not accepted (delivered={}, accepted={accepted})",
+            delivered.0
+        ));
         return Vec::new();
     }
     // The reply is a sent message to this thread's window, so pump until it
@@ -259,9 +336,16 @@ fn query(reply: HWND, text: &str) -> Vec<Entry> {
     let deadline = Instant::now() + TIMEOUT;
     loop {
         if let Some(bytes) = REPLY.with(|slot| slot.borrow_mut().take()) {
-            return entries(&bytes);
+            let found = entries(&bytes);
+            muelle_shell::log::line(&format!(
+                "everything: {} result(s) from {} reply bytes",
+                found.len(),
+                bytes.len()
+            ));
+            return found;
         }
         if Instant::now() >= deadline {
+            muelle_shell::log::line("everything: query timed out waiting for the reply");
             return Vec::new();
         }
         let mut message = MSG::default();
@@ -483,6 +567,30 @@ mod tests {
     }
 
     #[test]
+    fn typed_words_are_quoted_so_operators_stay_literal() {
+        assert_eq!(
+            literal_query("Chrome便携版-Pitstop-v1.6.0"),
+            "\"Chrome便携版-Pitstop-v1.6.0\""
+        );
+        assert_eq!(
+            literal_query(r"D:\portable\Chrome便携版-Pitstop-v1.6.0"),
+            r#""D:\portable\Chrome便携版-Pitstop-v1.6.0""#
+        );
+        assert_eq!(literal_query("a|b !c *.txt"), "\"a|b\" \"!c\" \"*.txt\"");
+        assert_eq!(literal_query("  报告  2026 "), "\"报告\" \"2026\"");
+    }
+
+    #[test]
+    fn a_path_query_falls_back_to_its_last_segment() {
+        assert_eq!(
+            last_segment(r"D:\portable\Chrome便携版-Pitstop-v1.6.0").as_deref(),
+            Some("Chrome便携版-Pitstop-v1.6.0")
+        );
+        assert_eq!(last_segment("报告"), None);
+        assert_eq!(last_segment(r"D:\\"), None);
+    }
+
+    #[test]
     fn only_worthwhile_text_is_asked_about() {
         assert!(!should_query(""));
         assert!(!should_query(" a "));
@@ -510,5 +618,279 @@ mod tests {
             .expect("the worker answers even when Everything is absent");
         assert_eq!(response.id, 7);
         assert!(response.files.len() <= MAX_RESULTS);
+    }
+}
+
+/// The bundled portable Everything, and whether Muelle started it.
+///
+/// Running mode, deliberately the least privileged one: the current user,
+/// no Everything service, no administrator rights, no UAC prompt. NTFS
+/// volumes are therefore not read through the MFT (that is what needs the
+/// service or elevation); every fixed drive's root is a *folder* index
+/// instead, which needs neither. The price is a slower first scan, folders
+/// the user cannot read being absent, and changes arriving through folder
+/// monitoring plus a daily rescan. Everything of Muelle's lives in the
+/// Muelle folder (`everything\Everything.exe`, `data\everything\` for its
+/// settings and database), so deleting that folder removes it entirely:
+/// nothing is installed anywhere else.
+pub struct Bundled {
+    child: Option<std::process::Child>,
+    exe: std::path::PathBuf,
+    ini: std::path::PathBuf,
+    db: std::path::PathBuf,
+}
+
+impl Bundled {
+    /// Starts the bundled copy when `wanted`, unless one is already running
+    /// (the user's own, or one started earlier and still alive): that one
+    /// is used as it is and never closed by Muelle. A missing bundled exe
+    /// (an older package copied over) is silently fine.
+    #[must_use]
+    pub fn sync(wanted: bool, current: Option<Self>) -> Option<Self> {
+        if !wanted {
+            if let Some(mut bundled) = current {
+                bundled.stop();
+            }
+            return None;
+        }
+        if let Some(mut bundled) = current {
+            // Ours died (or was closed from its own window): start it again
+            // rather than leaving file search silently empty.
+            if matches!(bundled.child.as_mut().map(std::process::Child::try_wait), Some(Ok(None))) {
+                return Some(bundled);
+            }
+            bundled.child = None;
+            if is_running() {
+                return Some(bundled);
+            }
+            bundled.start();
+            return Some(bundled);
+        }
+        let exe = std::env::current_exe().ok()?.with_file_name("everything").join("Everything.exe");
+        if !exe.is_file() {
+            return None;
+        }
+        let data = muelle_config::data_dir().join("everything");
+        let mut bundled = Self {
+            child: None,
+            ini: data.join("Everything.ini"),
+            db: data.join("Everything.db"),
+            exe,
+        };
+        if !is_running() {
+            bundled.start();
+        }
+        Some(bundled)
+    }
+
+    fn start(&mut self) {
+        if let Err(error) = self.prepare() {
+            muelle_shell::log::line(&format!("everything: cannot prepare bundled copy: {error}"));
+            return;
+        }
+        // `-startup` runs it in the background with no search window; the
+        // tray icon is off in the settings written by `prepare`. It runs
+        // with this process's (the user's) rights: no service is installed
+        // and nothing is elevated, so there is no UAC prompt to wait on.
+        match std::process::Command::new(&self.exe)
+            .arg("-startup")
+            .arg("-config")
+            .arg(&self.ini)
+            .arg("-db")
+            .arg(&self.db)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            Ok(child) => {
+                muelle_shell::log::line(&format!(
+                    "everything: bundled copy started (pid {}), folder indexing, no service",
+                    child.id()
+                ));
+                self.child = Some(child);
+            }
+            Err(error) => {
+                // Not fatal: file results are absent and the window says
+                // Everything is not running.
+                muelle_shell::log::line(&format!("everything: bundled copy failed to start: {error}"));
+            }
+        }
+    }
+
+    /// Writes the settings the bundled copy runs with, keeping any other
+    /// keys (and any folders) already in the file.
+    fn prepare(&self) -> std::io::Result<()> {
+        let data = self.ini.parent().unwrap_or(&self.ini);
+        std::fs::create_dir_all(data)?;
+        let existing = std::fs::read_to_string(&self.ini).unwrap_or_default();
+        std::fs::write(&self.ini, merged_ini(&existing, &fixed_drives()))
+    }
+
+    /// Closes only the copy Muelle started. `-exit` with the same settings
+    /// lets it save its database; a copy that ignores that is ended.
+    pub fn stop(&mut self) {
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
+        let _ = std::process::Command::new(&self.exe)
+            .arg("-exit")
+            .arg("-config")
+            .arg(&self.ini)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        for _ in 0..40 {
+            match child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+                Err(_) => return,
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+impl Drop for Bundled {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// The roots of the fixed drives, `C:\` and the like, for folder indexing.
+fn fixed_drives() -> Vec<String> {
+    use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mut drives = Vec::new();
+    // SAFETY: Read-only drive queries; the root strings are built here.
+    unsafe {
+        let mask = GetLogicalDrives();
+        for index in 0..26u32 {
+            if mask & (1 << index) == 0 {
+                continue;
+            }
+            let root = format!("{}:\\", char::from(b'A' + index as u8));
+            let wide: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
+            // DRIVE_FIXED is 3; removable and network drives are left out,
+            // as folder-indexing them would stall on media that comes and goes.
+            if GetDriveTypeW(PCWSTR(wide.as_ptr())) == 3 {
+                drives.push(root);
+            }
+        }
+    }
+    drives
+}
+
+/// `existing` Everything settings with Muelle's keys forced and every fixed
+/// drive root present in the folder index. Unknown keys are kept; the
+/// forced ones are what keep this copy service-free, unelevated, trayless
+/// and off the network.
+fn merged_ini(existing: &str, drives: &[String]) -> String {
+    let mut folders: Vec<String> = Vec::new();
+    let mut kept: Vec<String> = Vec::new();
+    for line in existing.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.eq_ignore_ascii_case("[Everything]") {
+            continue;
+        }
+        let (key, value) = line.split_once('=').unwrap_or((line, ""));
+        if key.trim().eq_ignore_ascii_case("folders") {
+            folders.extend(
+                value
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|folder| !folder.is_empty())
+                    .map(str::to_owned),
+            );
+            continue;
+        }
+        if FORCED_KEYS
+            .iter()
+            .any(|forced| key.trim().eq_ignore_ascii_case(forced.0))
+            || key.trim().to_ascii_lowercase().starts_with("folder_")
+        {
+            continue;
+        }
+        kept.push(line.to_owned());
+    }
+    for drive in drives {
+        if !folders.iter().any(|folder| folder.eq_ignore_ascii_case(drive)) {
+            folders.push(drive.clone());
+        }
+    }
+    let count = folders.len();
+    let mut out = String::from("[Everything]\n");
+    for (key, value) in FORCED_KEYS {
+        out.push_str(&format!("{key}={value}\n"));
+    }
+    out.push_str(&format!("folders={}\n", folders.join(",")));
+    // Watch every folder for changes, and rescan each once a day at 03:00
+    // (folder_update_types: 2 = daily) instead of rescanning constantly.
+    out.push_str(&format!(
+        "folder_monitor_changes={}\n",
+        vec!["1"; count].join(",")
+    ));
+    out.push_str(&format!(
+        "folder_update_types={}\n",
+        vec!["2"; count].join(",")
+    ));
+    out.push_str(&format!("folder_update_days={}\n", vec!["0"; count].join(",")));
+    out.push_str(&format!("folder_update_ats={}\n", vec!["3"; count].join(",")));
+    for line in kept {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Settings forced on the bundled copy. `app_data=0` keeps everything in
+/// `data\everything\`; `run_as_admin`/`index_as_admin` and the service stay
+/// off, so it never asks for administrator rights; the NTFS volumes are
+/// not auto-included, because reading them is what would need the service
+/// — the drive roots are folder-indexed instead. The ETP/HTTP servers and
+/// update checks stay off: Muelle makes no network connections.
+const FORCED_KEYS: &[(&str, &str)] = &[
+    ("app_data", "0"),
+    ("run_as_admin", "0"),
+    ("index_as_admin", "0"),
+    ("allow_everything_service", "0"),
+    ("show_tray_icon", "0"),
+    ("etp_server_enabled", "0"),
+    ("http_server_enabled", "0"),
+    ("check_for_updates_on_startup", "0"),
+    ("auto_include_fixed_volumes", "0"),
+    ("auto_include_removable_volumes", "0"),
+    ("auto_include_fixed_refs_volumes", "0"),
+    ("auto_include_removable_refs_volumes", "0"),
+    ("auto_include_fixed_fat_volumes", "0"),
+    ("auto_include_removable_fat_volumes", "0"),
+    ("run_on_system_startup", "0"),
+    ("start_minimized", "1"),
+];
+
+#[cfg(test)]
+mod bundled_tests {
+    use super::*;
+
+    #[test]
+    fn the_bundled_settings_stay_service_free_and_folder_indexed() {
+        let ini = merged_ini(
+            "[Everything]\nrun_as_admin=1\nfolders=D:\\portable\ncustom_key=keep\n",
+            &["C:\\".into(), "D:\\".into()],
+        );
+        assert!(ini.contains("run_as_admin=0\n"));
+        assert!(ini.contains("index_as_admin=0\n"));
+        assert!(ini.contains("allow_everything_service=0\n"));
+        assert!(ini.contains("app_data=0\n"));
+        assert!(ini.contains("show_tray_icon=0\n"));
+        assert!(ini.contains("etp_server_enabled=0\n"));
+        assert!(ini.contains("auto_include_fixed_volumes=0\n"));
+        // The user's folder survives, and both drive roots are indexed.
+        assert!(ini.contains("folders=D:\\portable,C:\\,D:\\\n"), "{ini}");
+        assert!(ini.contains("folder_monitor_changes=1,1,1\n"));
+        assert!(ini.contains("custom_key=keep\n"));
+        // Merging again changes nothing.
+        assert_eq!(merged_ini(&ini, &["C:\\".into(), "D:\\".into()]), ini);
     }
 }
