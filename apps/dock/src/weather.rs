@@ -4,6 +4,7 @@
 mod card;
 #[path = "weather/placement.rs"]
 mod placement;
+#[cfg(test)]
 pub use card::{Card, Face, Key};
 pub use placement::Placement;
 /// Only for card-owned trees: no brushes from the Dock/asset cache enter them.

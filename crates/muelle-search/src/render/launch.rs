@@ -744,7 +744,7 @@ mod tests {
                 rows: &[],
                 selected: 0,
                 caret_visible: true,
-                indexing: false,
+                everything_off: false,
                 look,
                 launch: Some(&launch),
                 panel_height: 0.0,

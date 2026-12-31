@@ -369,20 +369,20 @@ impl Companion {
         let Geometry {
             rect,
             turn,
-            body: sprite,
+            body,
             sprite_top,
             cell,
             exact: size,
         } = Geometry::new(character, place, scale);
         anyhow::ensure!(
-            turn.width >= sprite.0,
+            turn.width >= body.0,
             "no hay espacio para la mascota en ese borde"
         );
         let on_bar = matches!(place, Place::Bar { .. });
-        let insets = insets(character, sprite);
+        let insets = insets(character, body);
         let (home, away) = if on_bar {
             // Leave room for the plates at both ends of the free stretch.
-            let room = (turn.width - sprite.0).max(0.0);
+            let room = (turn.width - body.0).max(0.0);
             let (left, right) = insets;
             anyhow::ensure!(
                 room >= left + right,
@@ -390,7 +390,7 @@ impl Companion {
             );
             (left, (room - right).max(left))
         } else {
-            let (left, home) = stops(turn.width, sprite.0, scale);
+            let (left, home) = stops(turn.width, body.0, scale);
             (home, left)
         };
         let hop = if on_bar {
@@ -419,7 +419,7 @@ impl Companion {
                 root.SetTransformMatrix(matrix)?;
             }
             let path = gfx.compositor.CreateContainerVisual()?;
-            path.SetSize(Vector2::new(sprite.0, sprite.1))?;
+            path.SetSize(Vector2::new(body.0, body.1))?;
             root.Children()?.InsertAtTop(&path)?;
             path.SetOffset(Vector3::new(home, sprite_top, 0.0))?;
             let pose = |face, walking, visible| -> Result<SpriteVisual> {
@@ -438,7 +438,7 @@ impl Companion {
             let happy = pose(Face::Happy, false, false)?;
             let love = pose(Face::Love, false, false)?;
             target.SetRoot(&root)?;
-            let playback = Playback::new(root, &path, turn.width, sprite.0, insets, on_bar)?;
+            let playback = Playback::new(root, &path, turn.width, body.0, insets, on_bar)?;
             Ok(Self {
                 hwnd,
                 _target: target,
@@ -456,7 +456,7 @@ impl Companion {
                 hit,
                 turn,
                 origin: (rect.left, rect.top),
-                size: sprite,
+                size: body,
                 still: false,
                 last_poke: None,
                 character,

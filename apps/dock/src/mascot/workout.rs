@@ -460,15 +460,15 @@ mod tests {
                         },
                         scale,
                     );
-                    let rig = Rig::new(character, geometry.sprite, geometry.turn.width);
+                    let rig = Rig::new(character, geometry.body, geometry.turn.width);
                     let (left, right) = rig.insets();
-                    assert!(left + geometry.sprite.0 + right <= geometry.turn.width);
+                    assert!(left + geometry.body.0 + right <= geometry.turn.width);
                     for frame in 0..=132 {
                         let pose = rig.pose(frame as f32 / 132.0);
                         let bar = rig.bar(pose);
                         assert!(bar.Y >= 0.0, "{character:?}: plates above the sprite");
                         assert!(
-                            geometry.sprite_top + bar.Y + rig.bar_size.1 <= height as f32 - 1.5,
+                            geometry.body_top + bar.Y + rig.bar_size.1 <= height as f32 - 1.5,
                             "{character:?}: plates below the menu bar"
                         );
                         for side in 0..2 {

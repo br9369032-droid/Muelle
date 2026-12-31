@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn every_system_tool_has_both_languages_and_a_command() {
         assert_eq!(SYSTEM_TOOLS.len(), 17);
-        let mut paths = HashSet::new();
+        let mut paths = std::collections::HashSet::new();
         for tool in SYSTEM_TOOLS {
             assert!(paths.insert(tool.path), "{}", tool.path);
             assert!(
