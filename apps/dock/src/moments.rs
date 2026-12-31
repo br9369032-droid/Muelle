@@ -83,7 +83,7 @@ fn battery_act(before: Option<(u8, bool)>, (percent, charging): (u8, bool)) -> O
 }
 
 /// What Muelle remembers between runs, so a restart does not repeat a
-/// greeting or a celebration: `%LOCALAPPDATA%\Muelle\moments.json`.
+/// greeting or a celebration: `data\moments.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Memory {
@@ -95,7 +95,7 @@ pub struct Memory {
 
 impl Memory {
     fn path() -> Option<PathBuf> {
-        Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Muelle\\moments.json"))
+        Some(muelle_config::data_dir().join("moments.json"))
     }
 
     #[must_use]

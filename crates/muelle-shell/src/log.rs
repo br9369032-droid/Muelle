@@ -4,7 +4,6 @@
 //! app, starting). Nothing is written while the dock is idle.
 
 use std::{
-    env,
     fs::{self, OpenOptions},
     io::Write,
     path::Path,
@@ -41,8 +40,7 @@ pub fn line(text: &str) {
                 let path = if cfg!(any(test, feature = "test-logs-to-stderr")) {
                     None
                 } else {
-                    env::var_os("LOCALAPPDATA")
-                        .map(|folder| Path::new(&folder).join("Muelle").join("muelle.log"))
+                    Some(muelle_config::data_dir().join("muelle.log"))
                 };
                 for message in receiver {
                     match message {

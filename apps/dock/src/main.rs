@@ -156,6 +156,26 @@ fn run_dock(recovered: bool) -> Result<()> {
         return Ok(());
     }
 
+    // Portable build: all data lives in `data` beside the executable. An
+    // unwritable folder is a hard error, never a silent AppData fallback.
+    if let Err(error) = muelle_config::ensure_data_dir() {
+        use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let message = format!(
+            "Muelle 无法写入自己的文件夹（{}）：{error}\n\n请把整个 Muelle 文件夹移到一个可写的位置（例如桌面或 D 盘），再重新打开。",
+            muelle_config::data_dir().display()
+        );
+        // SAFETY: Independent native dialog before the dock starts.
+        unsafe {
+            MessageBoxW(
+                None,
+                &windows::core::HSTRING::from(message),
+                windows::core::w!("Muelle"),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+        bail!("portable data folder is not writable: {error}");
+    }
+    muelle_config::migrate_legacy_folder();
     recovery::configure(recovered);
     let startup = std::time::Instant::now();
     muelle_shell::log::line(&format!(

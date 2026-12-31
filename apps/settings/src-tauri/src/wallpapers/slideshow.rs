@@ -9,12 +9,11 @@ use windows::Win32::UI::Shell::{
 const DEFAULT_MINUTES: u32 = 4;
 const INTERVALS: [u32; 10] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
-/// These become Windows' background source. Keep them outside disposable app
-/// data so closing/uninstalling Muelle cannot break a slideshow the user chose.
+/// These become Windows' background source, in the portable data folder.
+/// Moving the Muelle folder breaks the slideshow source until it is set
+/// again in Settings; nothing is written outside the folder.
 pub(super) fn gallery_dir() -> Result<PathBuf, String> {
-    env::var_os("LOCALAPPDATA")
-        .map(|root| PathBuf::from(root).join("Muelle Wallpapers"))
-        .ok_or_else(|| "The local application data folder is unavailable".into())
+    Ok(muelle_config::data_dir().join("Wallpapers").join("slideshow"))
 }
 
 #[derive(Debug, Serialize)]

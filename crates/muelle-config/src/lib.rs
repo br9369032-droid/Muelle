@@ -1,4 +1,5 @@
-//! Persistent Muelle configuration stored in `%APPDATA%\Muelle\config.json`.
+//! Persistent Muelle configuration, portable: stored in `data\config.json`
+//! beside the executable, together with every other file Muelle writes.
 
 mod config;
 mod desktop_date;

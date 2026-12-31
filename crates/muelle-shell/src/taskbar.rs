@@ -67,9 +67,7 @@ fn original_preference(saved: Option<bool>, known: Option<bool>, current: bool) 
 }
 
 fn state_file() -> PathBuf {
-    PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Muelle")
-        .join("taskbar-original")
+    muelle_config::data_dir().join("taskbar-original")
 }
 
 /// Whether Windows aligns Start to the left: always on Windows 10; on Windows

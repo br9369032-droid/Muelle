@@ -116,11 +116,8 @@ pub fn dictionary_folders() -> Vec<PathBuf> {
     let beside = env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(|folder| folder.join("dictionary")));
-    let local = env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let installed = local
-        .iter()
-        .flat_map(|local| ["Muelle", "Spotlight"].map(|name| local.join(name).join("dictionary")));
-    beside.into_iter().chain(installed).collect()
+    let portable = muelle_config::data_dir().join("dictionary");
+    beside.into_iter().chain([portable]).collect()
 }
 
 /// Whether one of those folders holds the whole dictionary.

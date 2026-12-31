@@ -1,8 +1,8 @@
 //! The local player's state kept across restarts:
-//! `%LOCALAPPDATA%\Muelle\local-music.json`.
+//! `data\local-music.json`.
 
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -40,7 +40,7 @@ impl From<PersistedRepeat> for RepeatMode {
 }
 
 /// Last selected/playing local track & progress remembered across restarts
-/// while "always show local music" is enabled: `%LOCALAPPDATA%\Muelle\local-music.json`.
+/// while "always show local music" is enabled: `data\local-music.json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(super) struct PersistedPlayback {
@@ -53,7 +53,7 @@ pub(super) struct PersistedPlayback {
 
 impl PersistedPlayback {
     pub(super) fn default_path() -> Option<PathBuf> {
-        Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Muelle\\local-music.json"))
+        Some(muelle_config::data_dir().join("local-music.json"))
     }
 
     pub(super) fn load_from(path: &Path) -> Option<Self> {

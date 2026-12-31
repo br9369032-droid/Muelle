@@ -29,7 +29,7 @@ mod aside;
 mod memory;
 
 use std::{
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
     sync::{
         Condvar, Mutex,
@@ -625,9 +625,7 @@ fn still_shrunk(displays: &[Display], changes: &[Change]) -> Vec<RECT> {
 }
 
 fn shrunk_file() -> PathBuf {
-    PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Muelle")
-        .join("desktop-work-area")
+    muelle_config::data_dir().join("desktop-work-area")
 }
 
 /// One display a line: its real area, then the smaller one.

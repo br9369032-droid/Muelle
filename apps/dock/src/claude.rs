@@ -90,7 +90,7 @@ pub struct Notice {
 }
 
 fn directory() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Muelle\\claude"))
+    Some(muelle_config::data_dir().join("claude"))
 }
 
 fn now_ms() -> u64 {

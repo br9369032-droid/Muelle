@@ -8,7 +8,7 @@
 //! Windows ends it with Muelle running: after quitting Muelle the user may
 //! rearrange the icons, and an old layout would undo that.
 
-use std::{env, fs, path::PathBuf, sync::Mutex};
+use std::{fs, path::PathBuf, sync::Mutex};
 
 use windows::{
     Win32::{
@@ -198,9 +198,7 @@ fn main_display(screens: &[RECT]) -> Option<RECT> {
 }
 
 fn file() -> PathBuf {
-    PathBuf::from(env::var_os("LOCALAPPDATA").unwrap_or_default())
-        .join("Muelle")
-        .join("desktop-icons")
+    muelle_config::data_dir().join("desktop-icons")
 }
 
 /// A volatile key lives until the user signs out, so only the first start of

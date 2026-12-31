@@ -1,7 +1,7 @@
 //! The shelf: copies of files dropped on the menu bar or on the Dock's card,
 //! kept there to be dragged into another app later.
 //!
-//! Each copy lives in `%LOCALAPPDATA%\Muelle\Shelf\<id>\`, under its own
+//! Each copy lives in `data\Shelf\<id>\`, under its own
 //! name, so a file dragged out keeps it. The copies are deleted when they are
 //! removed, when the shelf is turned off and when the dock quits; a dock that
 //! crashed deletes what was left when it starts again (`reset`).
@@ -10,7 +10,7 @@
 //! the bar hears of every change through [`CHANGED`].
 
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -110,7 +110,7 @@ fn state() -> MutexGuard<'static, State> {
 }
 
 fn root() -> Option<PathBuf> {
-    Some(PathBuf::from(env::var_os("LOCALAPPDATA")?).join("Muelle\\Shelf"))
+    Some(muelle_config::data_dir().join("Shelf"))
 }
 
 /// Who shows the shelf.

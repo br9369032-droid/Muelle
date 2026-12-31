@@ -32,20 +32,66 @@ pub enum ConfigError {
     Serialize(#[from] serde_json::Error),
 }
 
-/// Moves the settings folder from before the app was renamed to Muelle.
+/// Folder holding the running executable. The dock and Settings live side
+/// by side, so both resolve the same portable data folder from it.
+#[must_use]
+pub fn exe_dir() -> PathBuf {
+    env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .unwrap_or_default()
+}
+
+/// The portable data folder: everything Muelle writes (configuration, log,
+/// caches, kept shortcuts, wallpapers) lives in `data` beside the
+/// executable, never in `%APPDATA%`, `%LOCALAPPDATA%` or `%TEMP%`.
+#[must_use]
+pub fn data_dir() -> PathBuf {
+    exe_dir().join("data")
+}
+
+/// Creates the portable data folder and proves it is writable. There is no
+/// silent fallback to AppData: an unwritable folder is an error the caller
+/// shows, telling the user to move Muelle somewhere writable.
+pub fn ensure_data_dir() -> io::Result<PathBuf> {
+    let dir = data_dir();
+    fs::create_dir_all(&dir)?;
+    let probe = dir.join(".write-test");
+    fs::write(&probe, b"")?;
+    let _ = fs::remove_file(&probe);
+    Ok(dir)
+}
+
+/// First portable run: if `data\config.json` does not exist yet but the old
+/// installed copy left `%APPDATA%\Muelle\config.json` (or the even older
+/// WinDock one), copy it over so the layout survives. The old file is only
+/// read, never deleted. Runs at most once per portable folder.
 pub fn migrate_legacy_folder() {
-    let roaming = PathBuf::from(env::var_os("APPDATA").unwrap_or_default());
-    let (old, new) = (roaming.join("WinDock"), roaming.join("Muelle"));
-    if old.is_dir() && !new.exists() {
-        let _ = fs::rename(old, new);
+    let target = default_path();
+    if target.exists() {
+        return;
+    }
+    let Some(roaming) = env::var_os("APPDATA").map(PathBuf::from) else {
+        return;
+    };
+    for old in [
+        roaming.join("Muelle").join("config.json"),
+        roaming.join("WinDock").join("config.json"),
+    ] {
+        if old.is_file() {
+            if let Some(folder) = target.parent() {
+                let _ = fs::create_dir_all(folder);
+            }
+            if fs::copy(&old, &target).is_ok() {
+                return;
+            }
+        }
     }
 }
 
 #[must_use]
 pub fn default_path() -> PathBuf {
-    PathBuf::from(env::var_os("APPDATA").unwrap_or_default())
-        .join("Muelle")
-        .join("config.json")
+    data_dir().join("config.json")
 }
 
 /// Reads the configuration. Returns `Ok(None)` if the file does not exist yet.

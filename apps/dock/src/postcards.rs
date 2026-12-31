@@ -179,7 +179,7 @@ impl Card {
     }
 }
 
-/// `%LOCALAPPDATA%\Muelle\postcards.json`: the day the last card was opened,
+/// `data\postcards.json`: the day the last card was opened,
 /// how many times each has come, and the last day it did.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -191,7 +191,7 @@ pub struct Mailbox {
 
 impl Mailbox {
     fn path() -> Option<PathBuf> {
-        Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Muelle\\postcards.json"))
+        Some(muelle_config::data_dir().join("postcards.json"))
     }
 
     pub fn load() -> Self {
@@ -202,7 +202,7 @@ impl Mailbox {
     }
 
     pub fn save(&self) -> Result<()> {
-        let path = Self::path().context("sin LOCALAPPDATA")?;
+        let path = Self::path().context("sin carpeta de datos")?;
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }

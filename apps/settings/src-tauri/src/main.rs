@@ -359,6 +359,22 @@ fn handle_launch(app: &AppHandle, args: &[String]) {
 }
 
 fn main() {
+    // Portable build: configuration, log and the WebView2 profile all live
+    // in `data` beside the executable, shared with the dock.
+    if let Err(error) = muelle_config::ensure_data_dir() {
+        eprintln!(
+            "muelle-settings: 无法写入 {}：{error}，请把 Muelle 文件夹移到可写位置",
+            muelle_config::data_dir().display()
+        );
+        return;
+    }
+    // SAFETY: Set before Tauri or WebView2 starts; no other thread runs yet.
+    unsafe {
+        env::set_var(
+            "WEBVIEW2_USER_DATA_FOLDER",
+            muelle_config::data_dir().join("webview2"),
+        );
+    }
     muelle_config::migrate_legacy_folder();
     // The Start menu entry opens this app: it also brings back a dock the user quit.
     if !dock_link::is_running()

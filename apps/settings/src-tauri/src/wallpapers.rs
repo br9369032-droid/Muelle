@@ -7,7 +7,6 @@ pub(crate) mod slideshow;
 use catalog::entry;
 
 use std::{
-    env,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -83,9 +82,7 @@ fn with_desktop<T>(
 }
 
 fn cache_dir() -> Result<PathBuf, String> {
-    env::var_os("LOCALAPPDATA")
-        .map(|root| PathBuf::from(root).join("Muelle").join("Wallpapers"))
-        .ok_or_else(|| "The local application data folder is unavailable".into())
+    Ok(muelle_config::data_dir().join("Wallpapers"))
 }
 
 fn selected_path(root: &Path, current: &Path) -> Option<u8> {

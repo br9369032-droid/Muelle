@@ -2,7 +2,7 @@
 //! keeps, so that moving or deleting the original changes nothing.
 
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -56,9 +56,7 @@ pub fn read(path: &Path) -> Result<(Vec<u8>, &'static str), Problem> {
 }
 
 fn folder() -> PathBuf {
-    PathBuf::from(env::var_os("APPDATA").unwrap_or_default())
-        .join("Muelle")
-        .join("fonts")
+    muelle_config::data_dir().join("fonts")
 }
 
 /// Keeps a copy of `source` and returns its path. Older copies go, except

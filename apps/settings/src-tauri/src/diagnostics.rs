@@ -169,10 +169,7 @@ fn hangs(log: &str) -> Option<String> {
 
 /// The log is kept across restarts, in two files; the older one goes first.
 fn read_log() -> String {
-    let Some(folder) = std::env::var_os("LOCALAPPDATA") else {
-        return String::new();
-    };
-    let folder = std::path::Path::new(&folder).join("Muelle");
+    let folder = muelle_config::data_dir();
     ["muelle.old.log", "muelle.log"]
         .iter()
         .filter_map(|name| std::fs::read(folder.join(name)).ok())

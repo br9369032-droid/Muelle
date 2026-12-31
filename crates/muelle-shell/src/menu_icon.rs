@@ -3,7 +3,7 @@
 //! dock apply them here.
 
 use std::{
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -92,9 +92,7 @@ pub fn load(path: &Path, side: u32) -> Result<IconImage, Problem> {
 }
 
 fn folder() -> PathBuf {
-    PathBuf::from(env::var_os("APPDATA").unwrap_or_default())
-        .join("Muelle")
-        .join("menu-icons")
+    muelle_config::data_dir().join("menu-icons")
 }
 
 /// Checks `source` and keeps a copy, so that moving or deleting the original
