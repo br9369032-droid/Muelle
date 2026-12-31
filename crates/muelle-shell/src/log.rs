@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn rotation_replaces_the_previous_backup_and_bounds_both_files() -> std::io::Result<()> {
-        let folder = env::temp_dir().join(format!("muelle-log-test-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("muelle-log-test-{}", std::process::id()));
         let path = folder.join("muelle.log");
         let message = "a".repeat(LINE_LIMIT);
         for _ in 0..200 {

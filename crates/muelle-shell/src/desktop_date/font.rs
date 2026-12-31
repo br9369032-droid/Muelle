@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn it_keeps_the_font_in_use_and_refuses_what_is_not_one() {
-        let base = env::temp_dir().join(format!("muelle-date-font-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("muelle-date-font-{}", std::process::id()));
         let kept = base.join("kept");
         fs::create_dir_all(&base).unwrap();
         let file = |name: &str, bytes: &[u8]| {

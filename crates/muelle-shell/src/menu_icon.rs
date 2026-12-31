@@ -145,7 +145,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let folder = env::temp_dir().join(format!("muelle-icon-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("muelle-icon-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         folder

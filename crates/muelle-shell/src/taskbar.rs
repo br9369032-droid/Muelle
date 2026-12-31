@@ -9,7 +9,7 @@
 //! and restarts, its own auto-hide setting is not mistaken for the user's.
 
 use std::{
-    env, fs,
+    fs,
     io::{self, Write},
     mem::size_of,
     path::{Path, PathBuf},
@@ -523,7 +523,7 @@ mod tests {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_err(io::Error::other)?
                 .as_nanos();
-            let path = env::temp_dir().join(format!(
+            let path = std::env::temp_dir().join(format!(
                 "muelle-taskbar-restore-{}-{unique}",
                 std::process::id()
             ));
@@ -627,7 +627,7 @@ mod tests {
 
     #[test]
     fn an_absent_shell_does_not_save_a_false_original_taskbar_state() {
-        let file = env::temp_dir().join(format!("muelle-absent-shell-{}.txt", std::process::id()));
+        let file = std::env::temp_dir().join(format!("muelle-absent-shell-{}.txt", std::process::id()));
         assert!(!file.exists());
         assert!(!take_over_taskbars(&[], &file));
         assert!(!file.exists());

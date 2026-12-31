@@ -318,9 +318,7 @@ fn delete_matching_legacy_task(folder: &ITaskFolder, sid: &str) -> windows::core
     Ok(())
 }
 
-/// The task: at this user's sign-in, run `exe` as them, without admin rights,
-/// at normal priority (tasks default to below normal), on battery too, with
-
+/// Whether the installed build left its autostart marker behind.
 fn marker() -> bool {
     let mut value = 0u32;
     let mut size = size_of::<u32>() as u32;

@@ -9,7 +9,7 @@
 //!   most once per day.
 
 use std::{
-    env, fs,
+    fs,
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn stored_should_return_a_stale_entry_that_get_reads_again() {
-        let folder = env::temp_dir().join(format!("muelle-stored-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("muelle-stored-{}", std::process::id()));
         let cache = IconCache::new(folder.clone());
         // A shell item: no kept shortcut, no file stamp, so the test needs
         // neither COM nor the user's pins.
@@ -378,7 +378,7 @@ mod tests {
 
     #[test]
     fn stamp_of_should_follow_file_modification_time() {
-        let file = env::temp_dir().join(format!("muelle-stamp-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("muelle-stamp-{}", std::process::id()));
         let _ = fs::write(&file, b"x");
         let expected = fs::metadata(&file)
             .and_then(|meta| meta.modified())
