@@ -28,8 +28,6 @@ pub const STRINGS: Strings = Strings {
     no_results: "\u{201C}{text}\u{201D} için sonuç yok",
     today: "Bugün",
     yesterday: "Dün",
-    minutes_ago: "{n} dk önce",
-    hours_ago: "{n} sa önce",
     search_apps: "Uygulamalarda Ara",
     pinned: "Sabitlenenler",
     all_apps: "Tüm uygulamalar",

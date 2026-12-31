@@ -28,8 +28,6 @@ pub const STRINGS: Strings = Strings {
     no_results: "\u{201C}{text}\u{201D}에 대한 결과가 없습니다",
     today: "오늘",
     yesterday: "어제",
-    minutes_ago: "{n}분 전",
-    hours_ago: "{n}시간 전",
     search_apps: "앱 검색",
     pinned: "고정됨",
     all_apps: "모든 앱",

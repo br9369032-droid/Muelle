@@ -1,7 +1,6 @@
 //! Builds the searchable list of apps and settings pages. Files and folders
 //! come from Everything alone; there is no local file index.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::UI::Shell::{

@@ -28,8 +28,6 @@ pub const STRINGS: Strings = Strings {
     no_results: "نتیجه‌ای برای \u{201C}{text}\u{201D} یافت نشد",
     today: "امروز",
     yesterday: "دیروز",
-    minutes_ago: "{n} دقیقه پیش",
-    hours_ago: "{n} ساعت پیش",
     search_apps: "جستجوی برنامه‌ها",
     pinned: "پین‌شده",
     all_apps: "همهٔ برنامه‌ها",

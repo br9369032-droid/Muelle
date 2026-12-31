@@ -91,8 +91,6 @@ pub struct Strings {
     pub today: &'static str,
     pub yesterday: &'static str,
     /// `{n}` is a number.
-    pub minutes_ago: &'static str,
-    pub hours_ago: &'static str,
 
     /// The full-screen launcher.
     pub search_apps: &'static str,

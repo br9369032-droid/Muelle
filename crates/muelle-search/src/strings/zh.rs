@@ -28,8 +28,6 @@ pub const STRINGS: Strings = Strings {
     no_results: "没有与\u{201C}{text}\u{201D}匹配的结果",
     today: "今天",
     yesterday: "昨天",
-    minutes_ago: "{n} 分钟前",
-    hours_ago: "{n} 小时前",
     search_apps: "搜索应用",
     pinned: "已固定",
     all_apps: "所有应用",

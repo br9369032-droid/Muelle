@@ -28,8 +28,6 @@ pub const STRINGS: Strings = Strings {
     no_results: "\u{201C}{text}\u{201D} এর জন্য কোনো ফলাফল নেই",
     today: "আজ",
     yesterday: "গতকাল",
-    minutes_ago: "{n} মিনিট আগে",
-    hours_ago: "{n} ঘণ্টা আগে",
     search_apps: "অ্যাপ খুঁজুন",
     pinned: "পিন করা",
     all_apps: "সব অ্যাপ",

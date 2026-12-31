@@ -28,8 +28,6 @@ pub const STRINGS: Strings = Strings {
     no_results: "Aucun résultat pour \u{201C}{text}\u{201D}",
     today: "Aujourd’hui",
     yesterday: "Hier",
-    minutes_ago: "Il y a {n} min",
-    hours_ago: "Il y a {n} h",
     search_apps: "Rechercher des applications",
     pinned: "Épinglé",
     all_apps: "Toutes les applications",

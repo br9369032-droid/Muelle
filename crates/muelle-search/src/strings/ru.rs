@@ -28,8 +28,6 @@ pub const STRINGS: Strings = Strings {
     no_results: "Нет результатов по запросу \u{201C}{text}\u{201D}",
     today: "Сегодня",
     yesterday: "Вчера",
-    minutes_ago: "{n} мин назад",
-    hours_ago: "{n} ч назад",
     search_apps: "Поиск приложений",
     pinned: "Закреплённые",
     all_apps: "Все приложения",
