@@ -20,13 +20,18 @@ pub const SEARCH_WINDOW_CLASS: PCWSTR = w!("MuelleSearchWindow");
 /// The class of Everything's (voidtools) taskbar-notification window, which
 /// is also its IPC endpoint; see `muelle_search`'s Everything client.
 pub const EVERYTHING_WINDOW_CLASS: PCWSTR = w!("EVERYTHING_TASKBAR_NOTIFICATION");
+/// The same window in Everything 1.5 alpha builds.
+pub const EVERYTHING_WINDOW_CLASS_15A: PCWSTR = w!("EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)");
 
 /// Whether Everything is running and answering IPC. It is often portable
 /// and opened only when wanted, so `false` is an ordinary state.
 #[must_use]
 pub fn everything_running() -> bool {
     // SAFETY: Read-only window lookup.
-    unsafe { FindWindowW(EVERYTHING_WINDOW_CLASS, PCWSTR::null()).is_ok() }
+    unsafe {
+        FindWindowW(EVERYTHING_WINDOW_CLASS, PCWSTR::null()).is_ok()
+            || FindWindowW(EVERYTHING_WINDOW_CLASS_15A, PCWSTR::null()).is_ok()
+    }
 }
 
 /// Open the search window.

@@ -60,6 +60,9 @@ use crate::search::{Entry, Kind};
 
 /// The class of Everything's taskbar-notification (IPC) window.
 const IPC_WINDOW_CLASS: PCWSTR = w!("EVERYTHING_TASKBAR_NOTIFICATION");
+/// The same window in Everything 1.5 alpha builds, whose class carries the
+/// instance name; the 1.4 query protocol below is still answered there.
+const IPC_WINDOW_CLASS_15A: PCWSTR = w!("EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)");
 /// `EVERYTHING_IPC_COPYDATAQUERYW`: a Unicode query in `WM_COPYDATA`.
 const COPYDATA_QUERY_W: usize = 2;
 /// The `dwData` Everything puts on its reply, of our choosing.
@@ -205,6 +208,16 @@ unsafe extern "system" fn reply_procedure(
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
 
+/// Everything's IPC window, 1.4 or 1.5 alpha, if it is running.
+fn find_everything() -> Option<HWND> {
+    // SAFETY: Read-only window lookups.
+    unsafe {
+        FindWindowW(IPC_WINDOW_CLASS, PCWSTR::null())
+            .or_else(|_| FindWindowW(IPC_WINDOW_CLASS_15A, PCWSTR::null()))
+            .ok()
+    }
+}
+
 /// One query, on the worker thread that owns `reply`. Any failure — above
 /// all Everything simply not running — is an empty answer.
 fn query(reply: HWND, text: &str) -> Vec<Entry> {
@@ -213,8 +226,7 @@ fn query(reply: HWND, text: &str) -> Vec<Entry> {
     }
     // Probe on every query: Everything is opened only when wanted, so "not
     // running" is the common case and must cost nothing.
-    // SAFETY: Read-only window lookup.
-    let Ok(everything) = (unsafe { FindWindowW(IPC_WINDOW_CLASS, PCWSTR::null()) }) else {
+    let Some(everything) = find_everything() else {
         return Vec::new();
     };
     REPLY.with(|slot| *slot.borrow_mut() = None);
