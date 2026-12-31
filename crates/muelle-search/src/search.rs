@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::time::SystemTime;
 
-use muelle_config::{SearchConfig, SearchKeyword};
+use muelle_config::SearchConfig;
 
 use crate::calc;
 use crate::contents;
@@ -18,8 +18,6 @@ pub enum Kind {
     Folder,
     File,
     Calculator,
-    Url,
-    Web,
     /// A one-line definition, which opens the full one.
     Definition,
     /// The full definition of a word.
@@ -46,6 +44,8 @@ pub struct Entry {
     keys: Box<str>,
     /// Where `words` starts in `keys`.
     words_at: u32,
+    /// Where the aliases start in `keys` (the end, when there are none).
+    aliases_at: u32,
     /// Precomputed path-depth penalty for files and folders.
     depth_penalty: i32,
     /// Cached check for `"uninstall"` in the lowercased name.
@@ -60,6 +60,7 @@ impl Entry {
         let is_uninstall = keys.contains("uninstall");
         let words_at = keys.len() as u32;
         keys.push_str(&split_words(&name));
+        let aliases_at = keys.len() as u32;
         let depth_penalty = if matches!(kind, Kind::File | Kind::Folder) {
             target.bytes().filter(|&b| b == b'\\').count().min(20) as i32 * 4
         } else {
@@ -72,6 +73,7 @@ impl Entry {
             modified: None,
             keys: keys.into_boxed_str(),
             words_at,
+            aliases_at,
             depth_penalty,
             is_uninstall,
             note: None,
@@ -86,7 +88,24 @@ impl Entry {
     /// The lowercased name with word boundaries (including camel case) as
     /// spaces.
     fn words(&self) -> &str {
-        &self.keys[self.words_at as usize..]
+        &self.keys[self.words_at as usize..self.aliases_at as usize]
+    }
+
+    /// Other names this entry is found by, lowercased, one per line: the
+    /// command and the other language's name of a system tool, say.
+    pub fn aliases(&self) -> &str {
+        self.keys[self.aliases_at as usize..].trim_start_matches('\n')
+    }
+
+    /// Adds names this entry is also found by (see `aliases`).
+    pub fn with_aliases(mut self, aliases: &[&str]) -> Self {
+        let mut keys = String::from(&*self.keys);
+        for alias in aliases {
+            keys.push('\n');
+            keys.extend(alias.chars().flat_map(char::to_lowercase));
+        }
+        self.keys = keys.into_boxed_str();
+        self
     }
 
     /// The first character of each word, for initialism matching ("vsc").
@@ -122,8 +141,6 @@ impl Entry {
                 None => self.target.clone(),
             },
             Kind::Calculator => strings.press_enter_to_copy.into(),
-            Kind::Url => strings.open_in_browser.into(),
-            Kind::Web => strings.search_the_web.into(),
             Kind::Definition | Kind::FullDefinition | Kind::Notice => String::new(),
         }
     }
@@ -200,12 +217,40 @@ fn starts_with(mut text: impl Iterator<Item = char>, prefix: &str) -> Option<boo
         .then(|| text.next().is_none())
 }
 
+/// How well `query` matches one of the entry's aliases, if at all. A whole
+/// alias (the `cmd` of Command Prompt) ranks just under the whole name.
+fn alias_score(query: &str, entry: &Entry) -> Option<i32> {
+    let aliases = entry.aliases();
+    if aliases.is_empty() {
+        return None;
+    }
+    let length = query.chars().count();
+    let mut best = None;
+    for alias in aliases.split('\n') {
+        let score = if alias == query {
+            Some(990)
+        } else if length >= 2 && alias.starts_with(query) {
+            Some(780)
+        } else if length >= 3 && alias.contains(query) {
+            Some(390)
+        } else {
+            None
+        };
+        best = best.max(score);
+    }
+    best
+}
+
 /// How well `q` (already lowercased and trimmed) matches the entry's name.
 fn match_score(q: &PreparedQuery<'_>, entry: &Entry) -> Option<i32> {
     let query = q.query;
     let name = entry.lower();
     if name == query {
         return Some(1000);
+    }
+    let alias = alias_score(query, entry);
+    if alias.is_some_and(|score| score >= 780) {
+        return alias;
     }
     if entry.kind == Kind::File && name.rsplit_once('.').is_some_and(|(stem, _)| stem == query) {
         return Some(950);
@@ -231,6 +276,9 @@ fn match_score(q: &PreparedQuery<'_>, entry: &Entry) -> Option<i32> {
     }
     if name.contains(query) {
         return Some(400);
+    }
+    if alias.is_some() {
+        return alias;
     }
     // Loose subsequence matching is only useful on the short app list; on
     // thousands of file names it mostly produces noise.
@@ -497,11 +545,9 @@ impl<'a> Query<'a> {
     pub fn content_search(&self, inline: bool) -> Option<(Vec<String>, usize)> {
         let (text, minimum) = match *self {
             Query::Contents(text) => (text, 2),
-            // Short words match nearly everything, and sums and web addresses
-            // are not meant as file searches.
-            Query::General(text)
-                if inline && calc::evaluate(text).is_none() && as_url(text).is_none() =>
-            {
+            // Short words match nearly everything, and sums are not meant
+            // as file searches.
+            Query::General(text) if inline && calc::evaluate(text).is_none() => {
                 (text, 3)
             }
             _ => return None,
@@ -590,30 +636,6 @@ fn notice(section: &'static str, title: impl Into<String>, note: &str) -> Row {
     row(section, Entry::new(Kind::Notice, title, "").with_note(note))
 }
 
-fn web_row(text: &str, template: &str, strings: &Strings) -> Row {
-    let url = template.replace("{query}", &percent_encode(text));
-    let title = strings.search_for.replace("{text}", text);
-    row(strings.web, Entry::new(Kind::Web, title, url))
-}
-
-/// `yt cats` searches the site that `yt` stands for.
-fn keyword_row(text: &str, keywords: &[SearchKeyword], strings: &Strings) -> Option<Row> {
-    let (word, rest) = text.split_once(char::is_whitespace)?;
-    let rest = rest.trim();
-    let keyword = keywords
-        .iter()
-        .find(|k| k.word.eq_ignore_ascii_case(word) && !rest.is_empty())?;
-    let url = keyword.url.replace("{query}", &percent_encode(rest));
-    // The site first: the typed words may themselves contain "{site}".
-    let title = strings
-        .search_site_for
-        .replace("{site}", keyword.site())
-        .replace("{text}", rest);
-    let mut found = row(strings.quick_search, Entry::new(Kind::Web, title, url));
-    found.badge = Some(keyword.word.clone());
-    Some(found)
-}
-
 /// `only` narrows an ordinary search to one of the `categories`.
 pub fn search(
     input: &str,
@@ -625,7 +647,7 @@ pub fn search(
 ) -> Vec<Row> {
     match Query::parse(input) {
         Query::Empty => Vec::new(),
-        Query::Define(word) => definition_results(word, config, extras),
+        Query::Define(word) => definition_results(word, extras),
         Query::Contents(text) => content_results(text, extras),
         Query::General(text) => {
             let mut rows = match only {
@@ -704,7 +726,7 @@ fn category_results(
     rows
 }
 
-fn definition_results(word: &str, config: &SearchConfig, extras: &Extras) -> Vec<Row> {
+fn definition_results(word: &str, extras: &Extras) -> Vec<Row> {
     let strings = extras.strings;
     let first = match extras.definition {
         Some(definition) => row(
@@ -722,12 +744,7 @@ fn definition_results(word: &str, config: &SearchConfig, extras: &Extras) -> Vec
             strings.check_spelling,
         ),
     };
-    let mut rows = vec![first];
-    if config.show_web_search {
-        let query = format!("define {word}");
-        rows.push(web_row(&query, config.search_template(), strings));
-    }
-    rows
+    vec![first]
 }
 
 fn content_results(text: &str, extras: &Extras) -> Vec<Row> {
@@ -767,9 +784,6 @@ fn general_results<'a>(
     let strings = extras.strings;
     let mut rows = Vec::new();
 
-    if config.keywords_enabled {
-        rows.extend(keyword_row(text, &config.keywords, strings));
-    }
     if config.show_calculator
         && let Some(value) = calc::evaluate(text)
     {
@@ -779,12 +793,6 @@ fn general_results<'a>(
             Entry::new(Kind::Calculator, format!("= {answer}"), answer),
         ));
     }
-    if config.show_addresses
-        && let Some(url) = as_url(text)
-    {
-        rows.push(row(strings.website, Entry::new(Kind::Url, text, url)));
-    }
-
     let prepared = PreparedQuery::new(&query, history);
     // Keep at most `limit + 1` best matches per section so removing the single
     // overall top hit still leaves up to `limit` items for each section.
@@ -815,10 +823,9 @@ fn general_results<'a>(
         _ => &[],
     };
 
-    // Slots are set aside for the web search, definition and content matches,
-    // keeping at least one for the best name match.
-    let fixed =
-        rows.len() + usize::from(config.show_web_search) + usize::from(definition.is_some());
+    // Slots are set aside for the definition and content matches, keeping
+    // at least one for the best name match.
+    let fixed = rows.len() + usize::from(definition.is_some());
     let free = extras.max_rows.saturating_sub(fixed);
     let content_slots = files
         .len()
@@ -895,45 +902,7 @@ fn general_results<'a>(
         .collect();
     rows.extend(inside);
     rows.extend(definition);
-    if config.show_web_search {
-        rows.push(web_row(text, config.search_template(), strings));
-    }
     rows
-}
-
-/// Recognises input such as `github.com/rust-lang` or `https://example.com`.
-fn as_url(text: &str) -> Option<String> {
-    if text.contains(char::is_whitespace) {
-        return None;
-    }
-    let lower = text.to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") {
-        return (lower.split("//").nth(1)?.len() > 1).then(|| text.to_string());
-    }
-    let host = lower.split(['/', '?', '#']).next()?;
-    let (name, suffix) = host.rsplit_once('.')?;
-    // A short list of suffixes, so file names like `notes.txt` stay searches.
-    const SUFFIXES: [&str; 16] = [
-        "com", "org", "net", "io", "dev", "app", "edu", "gov", "co", "ai", "uk", "de", "ca", "us",
-        "tv", "gg",
-    ];
-    let valid_host = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
-    (valid_host && SUFFIXES.contains(&suffix)).then(|| format!("https://{text}"))
-}
-
-fn percent_encode(text: &str) -> String {
-    let mut out = String::new();
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -942,8 +911,6 @@ mod tests {
 
     fn settings() -> SearchConfig {
         SearchConfig {
-            engine: muelle_config::SearchEngine::Custom,
-            custom_search: "https://example.com/?q={query}".into(),
             max_rows: 10,
             ..SearchConfig::default()
         }
@@ -1045,9 +1012,12 @@ mod tests {
         assert_eq!(rows.len(), ROWS);
         let sections: Vec<&str> = rows.iter().map(|r| r.section).collect();
         assert_eq!(sections[0], "Top Hit");
-        assert_eq!(sections[ROWS - 3..], ["Inside Files", "Definition", "Web"]);
         assert_eq!(
-            rows[ROWS - 2].entry.detail(&crate::strings::ENGLISH),
+            sections[ROWS - 3..],
+            ["Inside Files", "Inside Files", "Definition"]
+        );
+        assert_eq!(
+            rows[ROWS - 1].entry.detail(&crate::strings::ENGLISH),
             "(noun) an account"
         );
         // A file listed by name is not repeated.
@@ -1127,7 +1097,7 @@ mod tests {
         assert_eq!(top("wifi", &entries), "Wi-Fi");
         assert_eq!(top("7zip", &entries), "7-Zip File Manager");
         let none = search("++", &entries, &History::default(), &settings());
-        assert_eq!(none.len(), 1);
+        assert!(none.is_empty());
     }
 
     #[test]
@@ -1159,27 +1129,39 @@ mod tests {
     }
 
     #[test]
-    fn result_count_is_capped_and_web_search_is_last() {
+    fn result_count_is_capped() {
         let mut entries: Vec<Entry> = (0..30).map(|i| app(&format!("Report app {i}"))).collect();
         entries.extend((0..30).map(|i| file(&format!("C:\\docs\\report {i}.pdf"))));
         let rows = search("report", &entries, &History::default(), &settings());
         assert_eq!(rows.len(), ROWS);
         assert!(rows.iter().any(|r| r.section == "Documents"));
-        assert_eq!(rows.last().unwrap().entry.kind, Kind::Web);
     }
 
     #[test]
-    fn calculator_urls_and_empty_input() {
+    fn calculator_and_empty_input() {
         let none: [Entry; 0] = [];
         let history = History::default();
         assert!(search("   ", &none, &history, &settings()).is_empty());
         assert_eq!(top("6*7", &none), "= 42");
-        let rows = search("github.com", &none, &history, &settings());
-        assert_eq!(rows[0].entry.target, "https://github.com");
-        let rows = search("notes.txt", &none, &history, &settings());
-        assert_eq!(rows.len(), 1);
-        let rows = search("a b&c", &none, &history, &settings());
-        assert_eq!(rows[0].entry.target, "https://example.com/?q=a%20b%26c");
+    }
+
+    #[test]
+    fn web_addresses_and_keywords_find_nothing() {
+        // The launcher is local only: no web search, no site keywords and
+        // no opening a typed address in the browser.
+        let history = History::default();
+        for query in [
+            "github.com",
+            "github.com/rust-lang",
+            "https://example.com",
+            "yt lofi beats",
+            "a b&c",
+        ] {
+            assert!(
+                search(query, &[], &history, &settings()).is_empty(),
+                "{query}"
+            );
+        }
     }
 
     #[test]
@@ -1193,7 +1175,6 @@ mod tests {
         let mut config = settings();
         config.show_apps = false;
         config.show_system_settings = false;
-        config.show_web_search = false;
         config.show_definitions = false;
         config.show_contents = false;
         let word = definition();
@@ -1204,7 +1185,6 @@ mod tests {
         assert_eq!(names, ["report.txt", "Report window"]);
 
         config.show_calculator = false;
-        config.show_addresses = false;
         assert!(search("6*7", &entries, &history, &config).is_empty());
         assert!(search("github.com", &entries, &history, &config).is_empty());
         // Asking for a definition still works.
@@ -1221,18 +1201,17 @@ mod tests {
     }
 
     #[test]
-    fn keywords_search_one_site() {
-        let history = History::default();
-        let mut config = settings();
-        let rows = search("YT lofi beats", &[], &history, &config);
-        assert_eq!(rows[0].section, "Quick Search");
-        assert_eq!(
-            rows[0].entry.target,
-            "https://www.youtube.com/results?search_query=lofi%20beats"
-        );
-        assert_eq!(search("yt ", &[], &history, &config).len(), 1);
-        config.keywords_enabled = false;
-        assert_eq!(search("yt lofi", &[], &history, &config)[0].section, "Web");
+    fn aliases_find_an_entry_by_its_other_names() {
+        let entries = [
+            Entry::new(Kind::App, "注册表编辑器 Registry Editor", "C:\\Windows\\regedit.exe")
+                .with_aliases(&["regedit", "regedit.exe", "注册表"]),
+            app("Registry Cleaner"),
+        ];
+        assert_eq!(top("regedit", &entries), "注册表编辑器 Registry Editor");
+        assert_eq!(top("注册表", &entries), "注册表编辑器 Registry Editor");
+        assert_eq!(top("registry editor", &entries), "注册表编辑器 Registry Editor");
+        // A single letter does not pull an alias up over names starting so.
+        assert_eq!(top("r", &entries), "Registry Cleaner");
     }
 
     #[test]
@@ -1284,8 +1263,6 @@ mod tests {
         assert_eq!(key("visual", &history), None);
         history.record("vis", &apps[0].target, 1);
         assert_eq!(key("vis", &history).as_deref(), Some("vis"));
-        let rows = search("yt cats", &apps, &history, &settings());
-        assert_eq!(rows[0].badge.as_deref(), Some("yt"));
     }
 
     #[test]
@@ -1304,8 +1281,8 @@ mod tests {
         entries.push(app("Alpha"));
         entries.push(app("Alpha Beta"));
         let rows = search("a", &entries, &History::default(), &settings());
-        // 1 Top Hit (Alpha) + 1 remaining App + 5 Files (section cap) + 1 Web = 8 rows.
-        assert_eq!(rows.len(), 8);
+        // 1 Top Hit (Alpha) + 1 remaining App + 5 Files (section cap) = 7 rows.
+        assert_eq!(rows.len(), 7);
         assert_eq!(rows[0].entry.name, "Alpha");
         assert_eq!(rows[1].entry.name, "Alpha Beta");
         assert_eq!(rows[2].entry.name, "a.txt");
